@@ -4,7 +4,7 @@ import AnswerTable from '../components/AnswerTable'
 
 // Receives the `dashboard` context bag from AdminDashboard.jsx.
 export default function Overview({ dashboard }) {
-  const { questions, answers, summary, pendingAnswers, unresolvedFlags, navigate, openQuestionModal, selectAnswer, admin } = dashboard
+  const { answers, summary, pendingAnswers, unresolvedFlags, navigate, openQuestionModal, selectAnswer, admin } = dashboard
   const chartMax = Math.max(1, ...summary.weeklyActivity.map((item) => item.count))
   const today = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(new Date())
   const firstName = (admin?.name || 'Admin').trim().split(/\s+/)[0]
@@ -19,7 +19,7 @@ export default function Overview({ dashboard }) {
       </div>
       <div className="stat-grid">
         <StatCard label="Total students" value={summary.totalStudents.toLocaleString()} change="Current roster" icon="users" tone="blue" />
-        <StatCard label="Questions in bank" value={questions.length.toLocaleString()} change="Saved questions" icon="book" tone="purple" />
+        <StatCard label="Questions in bank" value={summary.totalQuestions.toLocaleString()} change="Saved questions" icon="book" tone="purple" />
         <StatCard label="Awaiting review" value={pendingAnswers.toString()} change="Needs your attention" icon="clock" tone="amber" />
         <StatCard label="Integrity flags" value={unresolvedFlags.toString()} change="Require careful review" icon="shield" tone="rose" />
       </div>

@@ -16,6 +16,17 @@ export function registerAuthRoutes(router, {
   authLimiter,
   onVerificationEmail,
 }) {
+  async function sendVerificationEmail(payload) {
+    if (!onVerificationEmail) return !production
+    try {
+      await onVerificationEmail(payload)
+      return true
+    } catch (error) {
+      console.error('Verification email delivery failed:', error.code || 'unknown')
+      return false
+    }
+  }
+
   function signUserIn(req, res, next, user, preferredOrgId = null, { statusCode = 200, extra = {} } = {}) {
     const organisations = getUserOrganisations(db, user.id, user.email)
     const activeOrg = (preferredOrgId && organisations.find((o) => o.id === preferredOrgId || o.slug === preferredOrgId))
@@ -190,11 +201,11 @@ export function registerAuthRoutes(router, {
         res.status(outcome.statusCode).json({ error: outcome.error })
         return
       }
-      onVerificationEmail?.({ email, name, token: outcome.verificationToken })
+      const emailSent = await sendVerificationEmail({ email, name, token: outcome.verificationToken })
       signUserIn(req, res, next, outcome.user, outcome.orgId, {
         statusCode: 201,
         extra: production
-          ? { emailVerificationRequired: true }
+          ? { emailVerificationRequired: true, emailSent }
           : { emailVerificationRequired: true, verificationToken: outcome.verificationToken },
       })
     } catch (error) {
@@ -230,7 +241,7 @@ export function registerAuthRoutes(router, {
     res.json({ ok: true, emailVerified: true })
   })
 
-  router.post('/auth/resend-verification', requireAuth, authLimiter, verifyCsrf, (req, res) => {
+  router.post('/auth/resend-verification', requireAuth, authLimiter, verifyCsrf, async (req, res) => {
     const userId = req.session.user?.id
     const user = userId ? db.prepare('SELECT * FROM users WHERE id = ?').get(userId) : null
     if (!user) {
@@ -242,7 +253,11 @@ export function registerAuthRoutes(router, {
       return
     }
     const verificationToken = createVerificationTokenForUser(db, user.id)
-    onVerificationEmail?.({ email: user.email, name: user.name, token: verificationToken })
+    const emailSent = await sendVerificationEmail({ email: user.email, name: user.name, token: verificationToken })
+    if (production && !emailSent) {
+      res.status(503).json({ error: 'Could not send the verification email. Try again later.' })
+      return
+    }
     res.json(production ? { ok: true } : { ok: true, verificationToken })
   })
 

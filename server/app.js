@@ -62,7 +62,8 @@ export function createApp({
       directives: {
         defaultSrc: ["'self'"],
         scriptSrc: ["'self'"],
-        styleSrc: ["'self'", "'unsafe-inline'"],
+        styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+        fontSrc: ["'self'", 'https://fonts.gstatic.com'],
         imgSrc: ["'self'", 'data:'],
         connectSrc: ["'self'"],
         objectSrc: ["'none'"],
@@ -72,6 +73,10 @@ export function createApp({
     } : false,
     strictTransportSecurity: production ? undefined : false,
   }))
+  app.get('/api/health', (req, res) => {
+    db.prepare('SELECT 1').get()
+    res.set('Cache-Control', 'no-store').json({ ok: true })
+  })
   app.use(express.json({ limit: '512kb' }))
   app.use(session({
     name: 'muna.sid',
@@ -127,15 +132,23 @@ export function createApp({
 
   if (distPath && existsSync(path.join(distPath, 'index.html'))) {
     app.use(express.static(distPath, { index: false }))
-    app.get(/.*/, (req, res) => res.sendFile(path.join(distPath, 'index.html')))
+    app.get(/.*/, (req, res, next) => {
+      if (req.path.startsWith('/assets/')) return next()
+      return res.set('Cache-Control', 'no-cache').sendFile(path.join(distPath, 'index.html'))
+    })
   }
 
   app.use((error, req, res, next) => {
-    console.error('Request failed:', error)
     if (res.headersSent) {
       next(error)
       return
     }
+    if (error.type === 'entity.parse.failed' || error.type === 'entity.too.large') {
+      const message = error.status === 413 ? 'Request body is too large.' : 'Invalid JSON request body.'
+      res.status(error.status).json({ error: message })
+      return
+    }
+    console.error('Request failed:', error)
     res.status(500).json({ error: 'An unexpected server error occurred.' })
   })
 

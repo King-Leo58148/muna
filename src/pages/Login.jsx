@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import Button from '../components/ui/Button'
 import Input from '../components/ui/Input'
-import { ShieldCheck } from '../icons'
+import Brand from '../components/ui/Brand'
 import apiRequest, { cacheCsrfToken, requestCsrfToken } from '../dashboard/services/adminApi'
 
 export default function Login() {
@@ -68,10 +68,7 @@ export default function Login() {
   return (
     <main className="auth-page">
       <section className="auth-story" aria-label="About Muna">
-        <a className="auth-brand" href="/" aria-label="Muna home">
-          <span className="brand-icon-box"><ShieldCheck size={22} /></span>
-          <span>MUNA</span>
-        </a>
+        <Brand className="auth-brand" />
         <div className="auth-story-content">
           <span className="auth-kicker">Welcome back</span>
           <h1>Your next great assessment starts here.</h1>
@@ -90,10 +87,7 @@ export default function Login() {
 
       <section className="auth-panel">
         <div className="auth-form-wrap login-form-wrap">
-          <a className="auth-mobile-brand" href="/" aria-label="Muna home">
-            <span className="brand-icon-box"><ShieldCheck size={22} /></span>
-            <span>MUNA</span>
-          </a>
+          <Brand className="auth-mobile-brand" />
           <p className="auth-eyebrow">Good to see you again</p>
           <h2>Log in to Muna</h2>
           <p className="auth-description">Enter your details to access your organisation workspace.</p>

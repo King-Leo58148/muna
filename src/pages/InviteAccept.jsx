@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import Button from '../components/ui/Button'
 import Input from '../components/ui/Input'
-import { ShieldCheck } from '../icons'
+import Brand from '../components/ui/Brand'
 import apiRequest, { requestCsrfToken } from '../dashboard/services/adminApi'
 
 export default function InviteAccept({ token }) {
@@ -63,10 +63,7 @@ export default function InviteAccept({ token }) {
   return (
     <main className="auth-page">
       <section className="auth-story" aria-label="About Muna">
-        <a className="auth-brand" href="/" aria-label="Muna home">
-          <span className="brand-icon-box"><ShieldCheck size={22} /></span>
-          <span>MUNA</span>
-        </a>
+        <Brand className="auth-brand" />
         <div className="auth-story-content">
           <span className="auth-kicker">Organisation invitation</span>
           <h1>Join your workspace on Muna.</h1>
@@ -84,10 +81,7 @@ export default function InviteAccept({ token }) {
 
       <section className="auth-panel">
         <div className="auth-form-wrap">
-          <a className="auth-mobile-brand" href="/" aria-label="Muna home">
-            <span className="brand-icon-box"><ShieldCheck size={22} /></span>
-            <span>MUNA</span>
-          </a>
+          <Brand className="auth-mobile-brand" />
 
           {status === 'loading' && (
             <>
@@ -172,10 +166,10 @@ export default function InviteAccept({ token }) {
               </p>
               {acceptedResult.menteeId && (
                 <a className="auth-home-link" href={`/#/learner/${encodeURIComponent(acceptedResult.menteeId)}`}>
-                  Open your assigned assessments (ID: {acceptedResult.menteeId})
+                  Open assigned assessments
                 </a>
               )}
-              <a className="auth-home-link" href="/">Back to Muna home</a>
+              <a className="auth-home-link" href="/login">Log in to continue</a>
             </>
           )}
         </div>

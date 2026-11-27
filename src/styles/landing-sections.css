@@ -145,7 +145,7 @@
   color: #ffffff;
   padding: 56px 40px;
   border-radius: var(--radius-lg);
-  max-width: 900px;
+  max-width: 1000px;
   margin: 0 auto;
   box-shadow: var(--shadow-lg);
 }
@@ -273,7 +273,7 @@
 }
 
 /* Responsive adjustments */
-@media (max-width: 900px) {
+@media (max-width: 1000px) {
   .nav-links {
     display: none;
   }
@@ -294,13 +294,8 @@
     height: 64px;
   }
 
-  .brand-tag {
-    display: none;
-  }
-
   .nav-actions .btn {
-    padding: 9px 12px;
-    font-size: 13px;
+    display: none;
   }
 
   .hero-section {

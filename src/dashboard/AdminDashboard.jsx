@@ -1,3 +1,4 @@
+import Brand from '../components/ui/Brand'
 import { useEffect, useRef, useState } from 'react'
 import { dashboardViews } from './views/registry'
 import Icon from './DashboardIcon'
@@ -92,7 +93,7 @@ export default function AdminDashboard({ orgSlug = '' }) {
   const ActiveView = activeEntry.Component
 
   if (ws.authStatus === 'checking') {
-    return <main className="admin-auth-screen"><div className="admin-auth-card admin-auth-loading"><span className="brand-mark">m</span><strong>Loading Muna workspace…</strong></div></main>
+    return <main className="admin-auth-screen"><div className="admin-auth-card admin-auth-loading"><Brand /><strong>Loading Muna workspace…</strong></div></main>
   }
 
   if (ws.authStatus === 'verification-required') {
@@ -147,7 +148,7 @@ export default function AdminDashboard({ orgSlug = '' }) {
         <DashboardTopbar activeView={activeView} search={search} admin={ws.admin} organisation={ws.activeOrg} onSearch={setSearch} onLogout={ws.handleLogout} />
         {ws.apiError && <div className="api-error" role="alert"><span>{ws.apiError}</span><button onClick={() => ws.setApiError('')} aria-label="Dismiss error"><Icon name="close" size={15} /></button></div>}
         <div className="content-area"><ActiveView dashboard={dashboard} /></div>
-        <footer className="footer"><span>© 2026 Muna learning</span><span>Admin workspace <i /> All systems operational</span></footer>
+        <footer className="workspace-footer">Muna workspace</footer>
       </main>
       {ws.questionModalOpen && <QuestionModal question={ws.newQuestion} editing={Boolean(ws.editingQuestionId)} onQuestionChange={ws.setNewQuestion} error={ws.uploadError} onClose={() => { ws.setQuestionModalOpen(false); ws.setEditingQuestionId(null) }} onSubmit={ws.addQuestion} />}
       {ws.selectedAnswer && <AnswerReviewModal answer={ws.selectedAnswer} feedback={ws.answerFeedback} error={ws.answerReviewError} onFeedbackChange={(feedback) => { ws.setAnswerFeedback(feedback); ws.setAnswerReviewError('') }} onClose={() => ws.setSelectedAnswer(null)} onReview={(decision, itemGrades) => ws.markAnswerReviewed(ws.selectedAnswer.id, decision, ws.answerFeedback, itemGrades)} />}

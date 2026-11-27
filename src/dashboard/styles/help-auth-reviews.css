@@ -204,7 +204,7 @@
   box-shadow: 0 18px 55px rgba(34, 34, 71, .08);
 }
 
-.admin-auth-brand {
+.admin-auth-card > .muna-brand {
   margin-bottom: 36px;
 }
 
@@ -269,7 +269,7 @@
   color: #686a7c;
 }
 
-.admin-auth-loading .brand-mark {
+.admin-auth-loading .muna-brand {
   flex: 0 0 auto;
 }
 

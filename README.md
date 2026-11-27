@@ -12,55 +12,26 @@ A mentor-led assessment platform with interactive question types and secure exam
 - **Attempt rules**: 3 attempts by default, configurable time limits, availability windows, randomisation, and server-enforced attempt counting.
 - **Secure mode**: layered standard web controls (focus-loss detection, autosave, server-side grading) plus an optional Safe Exam Browser (SEB) mode for high-stakes exams.
 
-## Tech stack
+## Local development
 
-| Layer    | Choice                                                |
-| :------- | :---------------------------------------------------- |
-| Frontend | React 19 + Vite + TypeScript                          |
-| Backend  | REST/typed RPC API with server-enforced authorization |
-| Database | PostgreSQL (tenant-aware, transactional attempts)     |
-| Storage  | Private object storage for drawings & media           |
-| Identity | Secure sessions, email verification, MFA for admins   |
+1. Use Node.js 22.12 or later and install dependencies with `npm ci`.
+2. Run `npm run setup` to generate a local session secret and one-time setup code.
+3. Run `npm run dev` and open the frontend URL printed by Vite. Visit `/#/dashboard` to create the first admin using the setup code in `.env`.
 
-## Getting started
+The frontend uses React and Vite. The Express server handles login, verification, invitations, and assessment workflows. SQLite stores application data and sessions at `data/muna.sqlite` by default. Local mentor signup exposes a development verification link.
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+Run `npm run lint`, `npm test`, and `npm run build` to check a release.
 
-## Admin dashboard and API
+## Production
 
-The admin dashboard is available at `#/dashboard`. Its Express API enforces admin sessions server-side and stores questions, assessments, assignments, review decisions, integrity follow-ups, sessions, and audit history in SQLite.
+1. Use Node.js 22.12 or later. Install dependencies and build with `npm ci` and `npm run build`.
+2. Set `NODE_ENV=production`, a random `SESSION_SECRET` of at least 32 characters, and a private `SETUP_CODE`.
+3. Set `DATABASE_PATH` to a file on a backed-up persistent volume and run one application instance against it. Fresh production databases start without demo records.
+4. Set `APP_ORIGIN` to the public HTTPS origin and configure `SMTP_URL` and `SMTP_FROM` for email verification. Use `smtps://` for implicit TLS or `smtp://` for STARTTLS. URL-encode special characters in SMTP credentials.
+5. Start with `npm start`. Terminate HTTPS at a trusted reverse proxy. Set `HOST=0.0.0.0` if the proxy needs network access to the app and set `TRUST_PROXY_HOPS` to the exact number of trusted hops. Configure the proxy to preserve the public host and protocol and sanitize forwarded headers.
+6. Check `/api/health`, create the first admin at `/#/dashboard`, and confirm that a test mentor can sign up, receive the verification email, and open their workspace.
 
-1. Install dependencies with `npm install`.
-2. Run `npm run setup` to create a local `.env` containing a random session secret and one-time setup code. Keep `SETUP_CODE` private.
-3. Start the frontend and API together with `npm run dev`, then open `#/dashboard`. On first visit, enter your name, email, password (at least 10 characters), password confirmation, and the `SETUP_CODE` from `.env`. The setup form is available only until the first admin account is created.
-
-The SQLite database is created at `data/muna.sqlite`. `.env` and `data/` are ignored by Git. The database starts without seeded submissions, mentees, or integrity signals. Use the Mentees view to create students, assign assessments, and open the learner workflow at `#/learner/<mentee-id>`. Learner attempts are stored in SQLite and cannot exceed the assessment's 1–3 attempt limit.
-
-For production, build with `npm run build`, then run `npm start` with `NODE_ENV=production` and deployment-managed `SESSION_SECRET` and `SETUP_CODE` values. Serve the app over HTTPS. If behind a reverse proxy, set `HOST=0.0.0.0`, configure `TRUST_PROXY_HOPS` to the exact trusted proxy count, and ensure the proxy preserves the external host and protocol while sanitizing forwarded headers. Admin credentials are stored in SQLite with a bcrypt-hashed password. The backend rate-limits sign-in and setup, and uses HttpOnly/SameSite cookies, CSRF validation, and server-side authorization on admin APIs.
-
-If the admin forgets their password, stop the server and run `npm run reset-admin` in the project directory (with the same `DATABASE_PATH` configuration). The command deletes the admin account; restart the server and use the setup form with `SETUP_CODE` to create a replacement account.
-
-Run backend tests with `npm test`.
-```bash
-npm install
-npm run dev      # start the dev server
-npm run build    # production build
-npm run lint     # lint the codebase
-```
-
-## Admin dashboard and API
-
-The admin dashboard is available at `#/dashboard`. Its Express API enforces admin sessions server-side and stores questions, assessments, assignments, review decisions, integrity follow-ups, sessions, and audit history in SQLite.
-
-1. Install dependencies with `npm install`.
-2. Run `npm run setup` in an interactive terminal. It prompts for the single admin email, display name, and a password without echoing it, then creates a local `.env` and random session secret. Use 14-72 UTF-8 bytes for the password.
-3. Start the frontend and API together with `npm run dev`.
-
-The SQLite database is created at `data/muna.sqlite`. `.env` and `data/` are ignored by Git. Seeded submissions, mentees, integrity signals, members, and invitations are sample records; student-facing submission, membership, and signal-generation services are not included yet. Assessment maximum attempts default to 3 and can be set from 1 to 3; assessment configuration is saved server-side, but learner attempt creation and counting are not part of this admin workflow.
-
-For production, build with `npm run build`, then run `npm start` with `NODE_ENV=production` and deployment-managed `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and `SESSION_SECRET` values. Serve the app over HTTPS. If behind a reverse proxy, set `HOST=0.0.0.0`, configure `TRUST_PROXY_HOPS` to the exact trusted proxy count, and ensure the proxy preserves the external host and protocol while sanitizing forwarded headers. The backend includes rate-limited sign-in, HttpOnly/SameSite cookies, CSRF validation, and server-side authorization on admin APIs.
-
-Run backend tests with `npm test`.
+If the admin forgets their password, stop the server and run `npm run reset-admin` with the same `DATABASE_PATH`. Restart the server and use the setup form with `SETUP_CODE` to create a replacement account.
 
 ## Roadmap
 

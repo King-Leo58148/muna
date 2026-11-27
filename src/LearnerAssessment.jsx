@@ -1,12 +1,10 @@
+import Brand from './components/ui/Brand'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import LearnerBriefing from './learner/LearnerBriefing'
 import LearnerRunner from './learner/LearnerRunner'
 import './dashboard/Dashboard.css'
 
-export default function LearnerAssessment({ hash }) {
-  const [hashPath, hashQuery] = hash.split('?')
-  const initialMenteeId = decodeURIComponent(hashPath.split('/')[2] || '')
-  const initialAssessmentId = new URLSearchParams(hashQuery || '').get('assessment') || ''
+export default function LearnerAssessment({ initialMenteeId, initialAssessmentId }) {
   const [menteeId, setMenteeId] = useState(initialMenteeId)
   const [assessments, setAssessments] = useState([])
   const [selectedId, setSelectedId] = useState(initialAssessmentId)
@@ -77,12 +75,12 @@ export default function LearnerAssessment({ hash }) {
     }
   }, [])
 
-  const loadAssessments = useCallback(async (id = menteeId, preferredId = selectedId) => {
-    setError('')
+  const loadAssessments = useCallback(async (id, preferredId) => {
     try {
       const response = await fetch(`/api/learner/assessments/${encodeURIComponent(id.trim())}`)
       const payload = await response.json()
       if (!response.ok) throw new Error(payload.error || 'Could not load assessments.')
+      setError('')
       setAssessments(payload.assessments)
       syncSelectionState(payload.assessments, preferredId)
     } catch (loadError) {
@@ -90,12 +88,16 @@ export default function LearnerAssessment({ hash }) {
       setAssessments([])
       setActiveAttempt(null)
     }
-  }, [menteeId, selectedId, syncSelectionState])
+  }, [syncSelectionState])
 
   useEffect(() => {
-    if (initialMenteeId) return undefined
     let active = true
     async function loadSignedInMentee() {
+      if (!active) return
+      if (initialMenteeId) {
+        await loadAssessments(initialMenteeId, initialAssessmentId)
+        return
+      }
       try {
         const response = await fetch('/api/learner/me')
         if (!response.ok) return
@@ -103,14 +105,14 @@ export default function LearnerAssessment({ hash }) {
         const firstMenteeId = payload.mentees?.[0]?.id
         if (!active || !firstMenteeId) return
         setMenteeId(firstMenteeId)
-        await loadAssessments(firstMenteeId)
+        await loadAssessments(firstMenteeId, initialAssessmentId)
       } catch {
         // Optional session lookup.
       }
     }
-    loadSignedInMentee()
+    queueMicrotask(loadSignedInMentee)
     return () => { active = false }
-  }, [initialMenteeId, loadAssessments])
+  }, [initialMenteeId, initialAssessmentId, loadAssessments])
 
   const persistDraft = useCallback(async (attemptId, nextAnswers) => {
     if (!attemptId) return
@@ -317,10 +319,10 @@ export default function LearnerAssessment({ hash }) {
   return (
     <main className="admin-auth-screen learner-screen">
       <section className="admin-auth-card learner-card learner-card-wide">
-        <a className="brand admin-auth-brand" href="#/" aria-label="Muna home"><span className="brand-mark">m</span><span>muna<span className="brand-dot">.</span></span></a>
+        <Brand />
         <p className="eyebrow">MENTEE ASSESSMENT</p>
         <h1>Complete an assessment</h1>
-        <form onSubmit={(event) => { event.preventDefault(); setResult(null); loadAssessments() }}>
+        <form onSubmit={(event) => { event.preventDefault(); setResult(null); loadAssessments(menteeId, selectedId) }}>
           <label className="form-label">Mentee ID<input required value={menteeId} onChange={(event) => setMenteeId(event.target.value)} placeholder="Enter your workspace mentee ID" /></label>
           <button className="button button-primary" type="submit">Load assessments</button>
         </form>

@@ -14,25 +14,7 @@
   justify-content: space-between;
   color: #ffffff;
   background:
-    radial-gradient(ellipse at 18% 82%, rgba(35, 122, 161, 0.36), transparent 42%),
-    linear-gradient(145deg, #123b55 0%, #0c2e45 58%, #092639 100%);
-}
-
-.auth-brand,
-.auth-mobile-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-  width: fit-content;
-  font-size: 19px;
-  font-weight: 800;
-  letter-spacing: 0.02em;
-}
-
-.auth-brand .brand-icon-box,
-.auth-mobile-brand .brand-icon-box {
-  background: rgba(255, 255, 255, 0.14);
-  box-shadow: none;
+    radial-gradient(ellipse at 25% 76%, #403271, transparent 60%), var(--night);
 }
 
 .auth-story-content {
@@ -43,7 +25,7 @@
 .auth-kicker,
 .auth-eyebrow {
   display: block;
-  color: #f0a16c;
+  color: var(--lime);
   font-size: 12px;
   font-weight: 800;
   text-transform: uppercase;
@@ -89,7 +71,7 @@
   place-items: center;
   border: 1px solid rgba(255, 255, 255, 0.24);
   border-radius: 50%;
-  color: #f0a16c;
+  color: var(--lime);
   font-family: var(--font-mono);
   font-size: 10px;
   font-style: normal;

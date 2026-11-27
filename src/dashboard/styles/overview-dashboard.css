@@ -50,8 +50,8 @@
 
 .stat-label {
   margin: 0;
-  color: #878a9a;
-  font-size: 11px;
+  color: var(--ink2);
+  font-size: 14px;
 }
 
 .stat-value {
@@ -68,23 +68,16 @@
   flex-wrap: wrap;
   gap: 4px;
   margin-top: 7px;
-  font-size: 9px;
+  font-size: 12px;
 }
 
 .positive-change {
-  color: #46a77e;
+  color: var(--support);
   font-weight: 650;
 }
 
 .stat-description {
-  color: #a0a2b0;
-}
-
-.stat-trend {
-  position: absolute;
-  top: 18px;
-  right: 17px;
-  color: #b7b9c6;
+  color: var(--ink-muted);
 }
 
 .overview-grid {

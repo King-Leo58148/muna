@@ -1,51 +1,19 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import Button from '../components/ui/Button'
 import Input from '../components/ui/Input'
-import { ShieldCheck } from '../icons'
+import Brand from '../components/ui/Brand'
 import apiRequest, { requestCsrfToken } from '../dashboard/services/adminApi'
 
 export default function VerifyEmail() {
-  const initialToken = new URLSearchParams(window.location.search).get('token')?.trim() || ''
-  const [token, setToken] = useState(initialToken)
-  const [status, setStatus] = useState(initialToken ? 'verifying' : 'idle') // 'idle' | 'verifying' | 'verified' | 'error'
+  const [token, setToken] = useState(() => {
+    const fragmentToken = new URLSearchParams(window.location.hash.slice(1)).get('token')
+    return (fragmentToken ?? new URLSearchParams(window.location.search).get('token') ?? '').trim()
+  })
+  const [status, setStatus] = useState('idle')
   const [message, setMessage] = useState('')
   const [resending, setResending] = useState(false)
   const [devToken, setDevToken] = useState('')
   const [activeOrgSlug, setActiveOrgSlug] = useState('')
-
-  useEffect(() => {
-    if (!initialToken) return undefined
-    let active = true
-    async function verifyFromUrl() {
-      try {
-        const { csrfToken } = await requestCsrfToken()
-        await apiRequest('/auth/verify-email', {
-          method: 'POST',
-          body: { token: initialToken },
-          csrfToken,
-        })
-        let slug = ''
-        try {
-          const me = await apiRequest('/auth/me')
-          if (me?.organisation?.slug && ['Owner', 'Admin', 'Mentor'].includes(me.organisation.role)) {
-            slug = me.organisation.slug
-          }
-        } catch {
-          // User may not be signed in in this browser tab.
-        }
-        if (!active) return
-        setActiveOrgSlug(slug)
-        setStatus('verified')
-        setMessage('Your email address is verified. You can now access your workspace.')
-      } catch (error) {
-        if (!active) return
-        setStatus('error')
-        setMessage(error.message)
-      }
-    }
-    verifyFromUrl()
-    return () => { active = false }
-  }, [initialToken])
 
   const handleSubmit = async (event) => {
     event.preventDefault()
@@ -73,6 +41,7 @@ export default function VerifyEmail() {
       } catch {
         // Not signed in yet.
       }
+      window.history.replaceState(null, '', window.location.pathname)
       setActiveOrgSlug(slug)
       setStatus('verified')
       setMessage('Your email address is verified. You can now access your workspace.')
@@ -108,10 +77,7 @@ export default function VerifyEmail() {
   return (
     <main className="auth-page">
       <section className="auth-story" aria-label="About Muna">
-        <a className="auth-brand" href="/" aria-label="Muna home">
-          <span className="brand-icon-box"><ShieldCheck size={22} /></span>
-          <span>MUNA</span>
-        </a>
+        <Brand className="auth-brand" />
         <div className="auth-story-content">
           <span className="auth-kicker">Verify your email</span>
           <h1>Confirm your workspace identity.</h1>
@@ -130,16 +96,13 @@ export default function VerifyEmail() {
 
       <section className="auth-panel">
         <div className="auth-form-wrap login-form-wrap">
-          <a className="auth-mobile-brand" href="/" aria-label="Muna home">
-            <span className="brand-icon-box"><ShieldCheck size={22} /></span>
-            <span>MUNA</span>
-          </a>
+          <Brand className="auth-mobile-brand" />
           <p className="auth-eyebrow">Email verification</p>
           <h2>Verify your email</h2>
           <p className="auth-description">
             {status === 'verifying'
               ? 'Verifying your token…'
-              : 'Paste your verification token below or use the verification link from signup.'}
+              : 'Confirm the token from your verification email.'}
           </p>
 
           {status !== 'verified' ? (
@@ -159,14 +122,14 @@ export default function VerifyEmail() {
                   Verify now with issued token
                 </a>
               )}
-              <Button className="auth-submit" type="submit" disabled={status === 'verifying'}>
+              <Button className="auth-submit" type="submit" disabled={resending || status === 'verifying'}>
                 {status === 'verifying' ? 'Verifying…' : 'Verify email'}
               </Button>
               <Button
                 className="auth-submit"
                 type="button"
                 variant="secondary"
-                disabled={resending}
+                disabled={resending || status === 'verifying'}
                 onClick={handleResend}
               >
                 {resending ? 'Sending…' : 'Resend verification email'}

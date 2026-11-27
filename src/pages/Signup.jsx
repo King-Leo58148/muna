@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import Button from '../components/ui/Button'
 import Input from '../components/ui/Input'
-import { ShieldCheck } from '../icons'
+import Brand from '../components/ui/Brand'
 import apiRequest, { cacheCsrfToken, requestCsrfToken } from '../dashboard/services/adminApi'
 
 export default function Signup() {
@@ -43,7 +43,9 @@ export default function Signup() {
         })
         if (result.csrfToken) cacheCsrfToken(result.csrfToken)
         setMentorSignupResult(result)
-        setNotice(`Workspace "${result.organisation.name}" created. Verify your email address to activate it.`)
+        setNotice(result.emailSent === false
+          ? `Workspace "${result.organisation.name}" created. The verification email could not be sent. Open the verification page to resend it.`
+          : `Workspace "${result.organisation.name}" created. Verify your email address to activate it.`)
         return
       }
 
@@ -75,10 +77,7 @@ export default function Signup() {
   return (
     <main className="auth-page">
       <section className="auth-story" aria-label="About Muna">
-        <a className="auth-brand" href="/" aria-label="Muna home">
-          <span className="brand-icon-box"><ShieldCheck size={22} /></span>
-          <span>MUNA</span>
-        </a>
+        <Brand className="auth-brand" />
         <div className="auth-story-content">
           <span className="auth-kicker">A better way to assess</span>
           <h1>Make room for every way of thinking.</h1>
@@ -97,10 +96,7 @@ export default function Signup() {
 
       <section className="auth-panel">
         <div className="auth-form-wrap">
-          <a className="auth-mobile-brand" href="/" aria-label="Muna home">
-            <span className="brand-icon-box"><ShieldCheck size={22} /></span>
-            <span>MUNA</span>
-          </a>
+          <Brand className="auth-mobile-brand" />
           <p className="auth-eyebrow">Create your account</p>
           <h2>Get started with Muna</h2>
           <p className="auth-description">Choose how you’ll use Muna. You can belong to more than one organisation.</p>
@@ -205,14 +201,23 @@ export default function Signup() {
             </Button>
           </form>
 
-          {(mentorSignupResult || joinedResult) && (
+          {mentorSignupResult && (
             <p className="auth-switch">
-              Ready to continue? <a href="/#/dashboard">Go to dashboard</a>
+              <a href={mentorSignupResult.verificationToken
+                ? `/verify-email#token=${encodeURIComponent(mentorSignupResult.verificationToken)}`
+                : '/verify-email'}>
+                Open verification page
+              </a>
+            </p>
+          )}
+          {joinedResult && (
+            <p className="auth-switch">
+              <a href="/login">Log in to continue</a>
             </p>
           )}
 
           <p className="auth-switch">
-            Already have an account? <a href="/#/login">Log in</a>
+            Already have an account? <a href="/login">Log in</a>
           </p>
         </div>
       </section>

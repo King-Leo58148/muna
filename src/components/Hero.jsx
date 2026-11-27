@@ -1,52 +1,34 @@
-import { ArrowRight, Clock, CheckCircle2, Eye, Lock } from '../icons'
+import { CheckCircle2, Clock, Lock } from '../icons'
 
 export default function Hero() {
   return (
     <section id="features" className="hero-section">
-      <div className="content-wrap">
-        <div className="hero-pill">
-          <span className="pill-dot" aria-hidden="true"></span>
-          Muna 1.0 · Research-Backed Exam Delivery
+      <div className="content-wrap hero-layout">
+        <div className="hero-copy">
+          <h1 className="hero-title">See what your learners <em>really know.</em></h1>
+          <p className="hero-sub">
+            Create assessments with drawing, written responses, and quick checks. Assign them from one workspace and review the work behind each answer.
+          </p>
+          <div className="hero-cta-group">
+            <a className="btn btn-primary btn-lg" href="/signup">Create a workspace</a>
+            <a className="btn btn-outline btn-lg" href="#studio">Try a question</a>
+          </div>
         </div>
-
-        <h1 className="hero-title">
-          Expressive assessments for mentors.{' '}
-          <span className="hero-highlight">Enforceable security</span> on the web.
-        </h1>
-
-        <p className="hero-sub">
-          Move past conventional text-only quizzes. Muna enables mentors to evaluate real understanding 
-          using freehand drawing canvases, long-form rubric theory, and structured questions—backed 
-          by server-enforced attempt rules and honest browser visibility tracking.
-        </p>
-
-        <div className="hero-cta-group">
-          <a className="btn btn-primary btn-lg" href="/signup">
-            Create Organisation Workspace <ArrowRight size={18} />
-          </a>
-          <a href="#studio" className="btn btn-outline btn-lg">
-            Explore Interactive Types
-          </a>
-        </div>
-
-        {/* Trust Strip */}
-        <div className="trust-bar">
-          <div className="trust-item">
-            <Clock size={18} />
-            <span>3 Attempts by Default</span>
+        <div className="hero-preview">
+          <div className="hero-preview-heading">
+            <span>Assessment preview</span>
+            <span><Clock size={15} /> 25 minutes</span>
           </div>
-          <div className="trust-item">
-            <CheckCircle2 size={18} />
-            <span>Real-Time Autosave</span>
+          <div className="hero-preview-body">
+            <p className="hero-preview-subject">Environmental science</p>
+            <h2>What helps a city stay cooler?</h2>
+            <ul className="hero-options">
+              <li><span>A</span> Darker rooftops</li>
+              <li className="hero-answer"><span>B</span> More shade trees <CheckCircle2 size={18} /></li>
+              <li><span>C</span> Wider asphalt roads</li>
+            </ul>
           </div>
-          <div className="trust-item">
-            <Eye size={18} />
-            <span>Page Visibility Auditing</span>
-          </div>
-          <div className="trust-item">
-            <Lock size={18} />
-            <span>Safe Exam Browser Ready</span>
-          </div>
+          <div className="hero-preview-footer"><Lock size={15} /> Server-enforced attempt limits</div>
         </div>
       </div>
     </section>

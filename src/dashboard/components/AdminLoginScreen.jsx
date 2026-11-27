@@ -1,3 +1,4 @@
+import Brand from '../../components/ui/Brand'
 export default function AdminLoginScreen({
   setupRequired,
   setupAvailable,
@@ -15,7 +16,7 @@ export default function AdminLoginScreen({
   return (
     <main className="admin-auth-screen">
       <section className="admin-auth-card">
-        <a className="brand admin-auth-brand" href="#/" aria-label="Muna home"><span className="brand-mark">m</span><span>muna<span className="brand-dot">.</span></span></a>
+        <Brand />
         <p className="eyebrow">WORKSPACE</p>
         <h1>{setupRequired ? 'Create your admin account' : 'Sign in to Muna'}</h1>
         <p className="admin-auth-description">{setupRequired ? 'Set up the administrator account for this Muna workspace.' : 'Sign in with your account to open your workspace dashboard.'}</p>

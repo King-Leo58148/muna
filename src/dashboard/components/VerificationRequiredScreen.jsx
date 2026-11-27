@@ -1,8 +1,9 @@
+import Brand from '../../components/ui/Brand'
 export default function VerificationRequiredScreen({ email, apiError, devVerifyToken, onResend, onLogout }) {
   return (
     <main className="admin-auth-screen">
       <section className="admin-auth-card">
-        <span className="brand-mark">m</span>
+        <Brand />
         <p className="eyebrow">EMAIL VERIFICATION REQUIRED</p>
         <h1>Verify your email</h1>
         <p className="auth-subcopy">

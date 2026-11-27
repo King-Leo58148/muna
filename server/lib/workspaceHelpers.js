@@ -73,7 +73,7 @@ export function createVerificationTokenForUser(db, userId) {
   const tokenHash = hashInvitationToken(token)
   const now = new Date()
   const expiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString()
-  db.prepare('DELETE FROM email_verification_tokens WHERE user_id = ?').run(userId)
+  db.prepare('DELETE FROM email_verification_tokens WHERE user_id = ? AND expires_at <= ?').run(userId, now.toISOString())
   db.prepare(`
     INSERT INTO email_verification_tokens (token_hash, user_id, expires_at, created_at)
     VALUES (?, ?, ?, ?)

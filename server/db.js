@@ -4,7 +4,7 @@ import { runMigrations } from './db/migrations.js'
 import { seedDefaultData } from './db/seed.js'
 
 /** Open and initialize the SQLite database with schema, migrations, and default seed data. */
-export function createDatabase(filename) {
+export function createDatabase(filename, { seed = true } = {}) {
   const db = new Database(filename)
   db.pragma('foreign_keys = ON')
   db.pragma('busy_timeout = 5000')
@@ -14,7 +14,7 @@ export function createDatabase(filename) {
 
   applySchema(db)
   runMigrations(db)
-  seedDefaultData(db)
+  if (seed) seedDefaultData(db)
 
   return db
 }
