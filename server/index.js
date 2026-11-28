@@ -5,6 +5,7 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { createApp } from './app.js'
 import { createDatabase } from './db.js'
+import { createMailerFromEnv } from './lib/mailer.js'
 
 const serverDirectory = path.dirname(fileURLToPath(import.meta.url))
 const projectDirectory = path.resolve(serverDirectory, '..')
@@ -39,13 +40,24 @@ if (process.env.NODE_ENV === 'production' && databasePath === ':memory:') {
 }
 const db = createDatabase(databasePath)
 
+const production = process.env.NODE_ENV === 'production'
+const mailer = createMailerFromEnv(process.env)
+if (production && !mailer.enabled) {
+  throw new Error('Production requires email delivery: set SMTP_HOST and MAIL_FROM (plus SMTP_PORT, SMTP_USER, SMTP_PASS as needed) and APP_BASE_URL.')
+}
+if (!mailer.enabled) {
+  console.warn('Email delivery is not configured; verification and invitation links will be logged to this console.')
+}
+
 const app = createApp({
   db,
   setupCode,
   sessionSecret,
-  production: process.env.NODE_ENV === 'production',
+  production,
   trustProxyHops,
   distPath: path.join(projectDirectory, 'dist'),
+  onVerificationEmail: (payload) => mailer.sendVerificationEmail(payload),
+  onInvitationEmail: (payload) => mailer.sendInvitationEmail(payload),
 })
 
 const server = app.listen(port, host, () => {

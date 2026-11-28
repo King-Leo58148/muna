@@ -190,7 +190,9 @@ export function registerAuthRoutes(router, {
         res.status(outcome.statusCode).json({ error: outcome.error })
         return
       }
-      onVerificationEmail?.({ email, name, token: outcome.verificationToken })
+      if (onVerificationEmail) {
+        Promise.resolve(onVerificationEmail({ email, name, token: outcome.verificationToken })).catch(() => {})
+      }
       signUserIn(req, res, next, outcome.user, outcome.orgId, {
         statusCode: 201,
         extra: production
@@ -242,7 +244,9 @@ export function registerAuthRoutes(router, {
       return
     }
     const verificationToken = createVerificationTokenForUser(db, user.id)
-    onVerificationEmail?.({ email: user.email, name: user.name, token: verificationToken })
+    if (onVerificationEmail) {
+      Promise.resolve(onVerificationEmail({ email: user.email, name: user.name, token: verificationToken })).catch(() => {})
+    }
     res.json(production ? { ok: true } : { ok: true, verificationToken })
   })
 

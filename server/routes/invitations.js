@@ -181,7 +181,7 @@ export function registerPublicInvitationRoutes(router, { db, inviteLimiter }) {
 }
 
 /** Build combined org-scoped member and invitation handlers. */
-export function createMemberInvitationHandlers(db) {
+export function createMemberInvitationHandlers(db, { onInvitationEmail } = {}) {
   const memberHandlers = createMemberHandlers(db)
 
   function listInvitations(req, res) {
@@ -232,11 +232,22 @@ export function createMemberInvitationHandlers(db) {
     `).run(id, orgId, type, email, role, tokenHash, req.session.user.name, createdAt, expiresAt, maxUses)
 
     const row = db.prepare('SELECT * FROM invitations WHERE id = ?').get(id)
+    const acceptPath = `/invite/${token}`
+    if (type === 'email' && onInvitationEmail) {
+      Promise.resolve(onInvitationEmail({
+        email,
+        token,
+        acceptPath,
+        role,
+        organisationName: req.org.name,
+        inviterName: req.session?.user?.name,
+      })).catch(() => {})
+    }
     res.status(201).json({
       invitation: {
         ...invitationFromRow(row),
         token,
-        acceptPath: `/invite/${token}`,
+        acceptPath,
       },
     })
   }

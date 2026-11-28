@@ -35,6 +35,7 @@ export function createApp({
   orgName = 'Muna Workspace',
   orgSlug = 'muna-workspace',
   onVerificationEmail,
+  onInvitationEmail,
 }) {
   const app = express()
   const router = express.Router()
@@ -94,7 +95,7 @@ export function createApp({
   })
 
   const auth = createAuthMiddleware(db)
-  const memberInviteHandlers = createMemberInvitationHandlers(db)
+  const memberInviteHandlers = createMemberInvitationHandlers(db, { onInvitationEmail })
 
   registerAuthRoutes(router, {
     db,

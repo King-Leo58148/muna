@@ -52,6 +52,7 @@ Every tenant-owned record carries `organisation_id` (PRD §12). Sessions already
 
 - Invitation tokens: `randomBytes(32)`, stored **hashed**, single-use when email-specific, rate-limited.
 - Email verification required before org is usable (FR-01).
+- Verification and invitation emails are delivered over SMTP (`server/lib/mailer.js`). Links use `APP_BASE_URL`; when SMTP is unconfigured the link is logged to the console (dev), and production refuses to start without email configured.
 - CSRF, session security, rate limiting — already present; extend to signup/invite.
 - MFA for admins — defer ("where possible" in PRD).
 
@@ -83,7 +84,7 @@ Every tenant-owned record carries `organisation_id` (PRD §12). Sessions already
 | :--- | :--- |
 | TypeScript now or later | Later — stayed on JS for this slice |
 | SQLite vs PostgreSQL | SQLite, with the schema layer isolated for a PG migration |
-| Email delivery | Verification tokens are returned to the client for now (dev-friendly); a real provider (Resend/SMTP) is still to be wired |
+| Email delivery | **SMTP via nodemailer** (`server/lib/mailer.js`). Verification and invitation emails send when `SMTP_HOST` + `MAIL_FROM` are set; otherwise the link is logged in development. Production requires SMTP. A provider API (Resend/Postmark) can be added behind the same mailer interface if SMTP is not preferred |
 | Managed auth vs self-hosted | **Self-hosted sessions won.** A parallel Supabase client was removed as dead code |
 | MFA for admins | Deferred |
 

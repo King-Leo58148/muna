@@ -46,6 +46,22 @@ Routes:
 
 On the first visit after `npm run dev`, the setup form asks for name, email, password (at least 10 characters), password confirmation, and the `SETUP_CODE` from `.env`. The form is available only until the first admin account is created.
 
+## Email delivery
+
+Verification and invitation emails are sent over SMTP. Configure these in `.env`:
+
+```
+APP_BASE_URL=https://your-domain.example
+SMTP_HOST=smtp.resend.com
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_USER=resend
+SMTP_PASS=your-api-key
+MAIL_FROM="Muna <no-reply@your-domain.example>"
+```
+
+Any SMTP provider works (Resend, Postmark, SES, Gmail). When `SMTP_HOST` is unset, the server logs the verification/invitation link to the console instead of sending — so local development works without credentials. In production, email configuration is required at startup.
+
 ## Database and behaviour
 
 The SQLite database is created at `data/muna.sqlite`. `.env` and `data/` are ignored by Git. A fresh database is seeded with sample data — 4 questions, 5 submissions, 3 integrity signals, and 5 mentees — so the workspace is not empty on first run. Delete `data/muna.sqlite` to start clean. Use the Mentees view to create students and assign assessments, and open the learner workflow at `#/learner/<mentee-id>`. Learner attempts are stored in SQLite and cannot exceed the assessment's 1–3 attempt limit.
