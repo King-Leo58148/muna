@@ -7,14 +7,23 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
+# Dependencies
 node_modules
+
+# Build output
 dist
 dist-ssr
-*.local
+
+# Local env and database
 .env
 .env.*
 !.env.example
 data/
+data-old/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.local
 
 # Editor directories and files
 .vscode/*
@@ -26,10 +35,3 @@ data/
 *.njsproj
 *.sln
 *.sw?
-.env
-node_modules
-data
-data-old/
-*.sqlite
-*.sqlite-shm
-*.sqlite-wal
