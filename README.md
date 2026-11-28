@@ -48,7 +48,7 @@ On the first visit after `npm run dev`, the setup form asks for name, email, pas
 
 ## Database and behaviour
 
-The SQLite database is created at `data/muna.sqlite`. `.env` and `data/` are ignored by Git. The database starts without seeded submissions, mentees, or integrity signals; use the Mentees view to create students, assign assessments, and open the learner workflow. Learner attempts are stored in SQLite and cannot exceed the assessment's 1–3 attempt limit.
+The SQLite database is created at `data/muna.sqlite`. `.env` and `data/` are ignored by Git. A fresh database is seeded with sample data — 4 questions, 5 submissions, 3 integrity signals, and 5 mentees — so the workspace is not empty on first run. Delete `data/muna.sqlite` to start clean. Use the Mentees view to create students and assign assessments, and open the learner workflow at `#/learner/<mentee-id>`. Learner attempts are stored in SQLite and cannot exceed the assessment's 1–3 attempt limit.
 
 ## Production
 
