@@ -6,6 +6,9 @@ import { fileURLToPath } from 'node:url'
 import { createApp } from './app.js'
 import { createDatabase } from './db.js'
 import { createVerificationEmailSender } from './lib/verificationEmail.js'
+import { sweepOverdueAttempts } from './lib/assessmentDelivery.js'
+import { oauthConfigFromEnv } from './lib/oauth.js'
+import { createOllamaQuestionGenerator } from './lib/questionGenerator.js'
 
 const serverDirectory = path.dirname(fileURLToPath(import.meta.url))
 const projectDirectory = path.resolve(serverDirectory, '..')
@@ -52,6 +55,11 @@ if (databasePath !== ':memory:') {
   mkdirSync(path.dirname(databasePath), { recursive: true })
 }
 const db = createDatabase(databasePath, { seed: !production })
+const recordingsPath = path.resolve(
+  projectDirectory,
+  process.env.RECORDINGS_PATH || (databasePath === ':memory:' ? './data/recordings' : path.join(path.dirname(databasePath), 'recordings')),
+)
+mkdirSync(recordingsPath, { recursive: true })
 
 const app = createApp({
   db,
@@ -61,13 +69,27 @@ const app = createApp({
   trustProxyHops,
   distPath,
   onVerificationEmail,
+  oauth: oauthConfigFromEnv(),
+  questionGenerator: createOllamaQuestionGenerator(),
+  recordingsPath,
 })
 
 const server = app.listen(port, host, () => {
   console.log(`Muna server listening on http://${host}:${port}`)
 })
 
+// Finalize timed-out attempts server-side even when the learner never returns.
+const sweepTimer = setInterval(() => {
+  try {
+    sweepOverdueAttempts(db)
+  } catch (error) {
+    console.error('Overdue attempt sweep failed:', error.message)
+  }
+}, 30 * 1000)
+sweepTimer.unref()
+
 function shutdown() {
+  clearInterval(sweepTimer)
   server.close(() => {
     db.close()
     process.exit(0)

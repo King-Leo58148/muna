@@ -4,6 +4,7 @@ import Hero from './components/Hero'
 import QuestionStudio from './components/QuestionStudio/QuestionStudio'
 import SecuritySection from './components/SecuritySection'
 import WorkspacesSection from './components/WorkspacesSection'
+import FaqSection from './components/FaqSection'
 import JoinBanner from './components/JoinBanner'
 import Footer from './components/Footer'
 import ActionModal from './components/ActionModal'
@@ -12,14 +13,15 @@ import AdminDashboard from './dashboard/AdminDashboard'
 import LearnerAssessment from './LearnerAssessment'
 import './App.css'
 
+const PrivacyPolicy = lazy(() => import('./pages/PrivacyPolicy.jsx'))
 const Signup = lazy(() => import('./pages/Signup.jsx'))
 const Login = lazy(() => import('./pages/Login.jsx'))
 const VerifyEmail = lazy(() => import('./pages/VerifyEmail.jsx'))
 const InviteAccept = lazy(() => import('./pages/InviteAccept.jsx'))
 
 // Minimal routing: /o/:slug (or #/dashboard) opens an organisation workspace,
-// #/learner opens a learner attempt, and /signup, /login, /verify-email, /invite/:token
-// handle account & invitation flows.
+// #/learner opens a learner attempt, /privacy serves the Privacy Policy, and
+// /signup, /login, /verify-email, /invite/:token handle account & invitation flows.
 function useHashRoute() {
   const [hash, setHash] = useState(() => window.location.hash)
   useEffect(() => {
@@ -43,6 +45,14 @@ export default function App() {
   const [modalType, setModalType] = useState('join') // 'join' | 'mentor'
   const hash = useHashRoute()
   const path = window.location.pathname
+
+  if (path === '/privacy' || path === '/privacy/' || hash === '#/privacy') {
+    return (
+      <Suspense fallback={<LoadingScreen label="Loading privacy policy" />}>
+        <PrivacyPolicy />
+      </Suspense>
+    )
+  }
 
   if (path.startsWith('/invite/') || hash.startsWith('#/invite/')) {
     const rawToken = path.startsWith('/invite/')
@@ -105,6 +115,7 @@ export default function App() {
         <QuestionStudio />
         <SecuritySection />
         <WorkspacesSection />
+        <FaqSection />
         <JoinBanner />
       </main>
       <Footer />

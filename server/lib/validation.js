@@ -17,6 +17,13 @@ export const SECURITY_EVENT_TYPES = [
   'context_menu',
   'multiple_tabs',
   'session_mismatch',
+  'face_missing',
+  'multiple_faces',
+  'camera_stopped',
+  'connection_lost',
+  'connection_restored',
+  'proctor_exit',
+  'violation_strike',
 ]
 /** Events that raise or update an integrity flag for mentor review. */
 export const FLAGGABLE_SECURITY_EVENTS = [
@@ -25,7 +32,14 @@ export const FLAGGABLE_SECURITY_EVENTS = [
   'clipboard_paste',
   'multiple_tabs',
   'session_mismatch',
+  'face_missing',
+  'multiple_faces',
+  'camera_stopped',
 ]
+/** Events that count as a strike toward the assessment's violation limit in strict and camera-proctored modes. */
+export const STRIKE_EVENTS = ['visibility_hidden', 'fullscreen_exited', 'face_missing', 'multiple_faces', 'camera_stopped']
+/** Events only the server may record; clients cannot report them. */
+export const SERVER_ONLY_EVENTS = ['session_mismatch', 'proctor_exit', 'violation_strike']
 export const INVITABLE_ROLES = ['Admin', 'Mentor', 'Mentee']
 export const MEMBER_STATUSES = ['Active', 'Suspended']
 
@@ -86,6 +100,17 @@ export function validateAssessment(input) {
   const securityMode = input.securityMode ?? 'standard'
   if (!SECURITY_MODES.includes(securityMode)) {
     return 'Security mode must be standard, strict_web, or seb.'
+  }
+  if (input.maxViolations !== undefined && input.maxViolations !== null && input.maxViolations !== '') {
+    const limit = Number(input.maxViolations)
+    if (!Number.isInteger(limit) || limit < 1 || limit > 10) return 'Strike limit must be a whole number between 1 and 10.'
+  }
+  for (const [key, label] of [['startPassword', 'Start password'], ['exitPassword', 'Exit password']]) {
+    const value = input[key]
+    if (value === undefined || value === null || value === '') continue
+    if (typeof value !== 'string' || value.trim().length < 4 || value.trim().length > 64) {
+      return `${label} must be 4 to 64 characters.`
+    }
   }
   if (input.sebBrowserExamKey !== undefined && input.sebBrowserExamKey !== null && input.sebBrowserExamKey !== '') {
     if (typeof input.sebBrowserExamKey !== 'string' || !SEB_KEY_REGEX.test(input.sebBrowserExamKey.trim())) {
@@ -166,15 +191,26 @@ export function validateInvitationCreate(input) {
   return null
 }
 
+/** Validate a person's name and email, returning `{ error, field }` for the first problem found. */
+export function validateNameAndEmail(name, email) {
+  if (!name) return { error: 'Enter your full name.', field: 'name' }
+  if (name.length > 120) return { error: 'Your name must be 120 characters or fewer.', field: 'name' }
+  if (!email) return { error: 'Enter your email address.', field: 'email' }
+  if (!isValidEmail(email)) return { error: 'Enter a valid email address, like name@example.com.', field: 'email' }
+  return null
+}
+
+/** Validate invitation-acceptance details, returning `{ error, field }` for the first problem found. */
 export function validateInviteAccept(input) {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) return 'Account details are required.'
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return { error: 'Account details are required.' }
   const name = typeof input.name === 'string' ? input.name.trim() : ''
   const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : ''
   const password = typeof input.password === 'string' ? input.password : ''
-  if (!name || name.length > 120) return 'Full name must contain 1 to 120 characters.'
-  if (!isValidEmail(email)) return 'A valid email address is required.'
-  if (password.length < 8) return 'Password must be at least 8 characters long.'
-  if (Buffer.byteLength(password, 'utf8') > 72) return 'Password must be no more than 72 UTF-8 bytes.'
+  const identityError = validateNameAndEmail(name, email)
+  if (identityError) return identityError
+  if (!password) return { error: 'Enter a password.', field: 'password' }
+  if (password.length < 8) return { error: 'Password must be at least 8 characters long.', field: 'password' }
+  if (Buffer.byteLength(password, 'utf8') > 72) return { error: 'Password must be no more than 72 UTF-8 bytes.', field: 'password' }
   return null
 }
 

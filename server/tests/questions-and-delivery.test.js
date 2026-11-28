@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { bootstrapAdmin, createTestContext } from './helpers.js'
+import { bootstrapAdmin, createTestContext, signInMentee } from './helpers.js'
 
 test('rich question types, rubrics, vector drawings, and manual grading work end-to-end', async () => {
-  const { db, agent } = createTestContext()
+  const { db, app, agent } = createTestContext()
   const client = agent()
   const setup = await bootstrapAdmin(client)
   assert.equal(setup.status, 200)
@@ -65,6 +65,7 @@ test('rich question types, rubrics, vector drawings, and manual grading work end
     email: 'kofi@example.test',
   })
   const menteeId = menteeRes.body.mentee.id
+  const learner = await signInMentee(app, client, adminCsrf, menteeRes.body.mentee)
 
   const assessmentRes = await client.post('/api/assessments').set('X-CSRF-Token', adminCsrf).send({
     title: 'Mixed Interactive Exam',
@@ -77,13 +78,13 @@ test('rich question types, rubrics, vector drawings, and manual grading work end
   await client.patch(`/api/assessments/${assessmentId}/status`).set('X-CSRF-Token', adminCsrf).send({ status: 'Published' })
 
   // Question content stays on the server until an attempt is started
-  const learnerFetch = await client.get(`/api/learner/assessments/${menteeId}`)
+  const learnerFetch = await learner.client.get(`/api/learner/assessments/${menteeId}`)
   assert.equal(learnerFetch.status, 200)
   assert.deepEqual(learnerFetch.body.assessments[0].questions, [])
   assert.equal(learnerFetch.body.assessments[0].questionCount, 5)
 
   // Started attempts receive questions with answer keys stripped
-  const started = await client.post(`/api/learner/assessments/${assessmentId}/start`).set('X-CSRF-Token', adminCsrf).send({ menteeId })
+  const started = await learner.client.post(`/api/learner/assessments/${assessmentId}/start`).set('X-CSRF-Token', learner.csrf).send({ menteeId })
   assert.equal(started.status, 201)
   const attemptId = started.body.attempt.id
   const loadedQuestions = started.body.questions
@@ -95,7 +96,7 @@ test('rich question types, rubrics, vector drawings, and manual grading work end
   })
 
   // Empty drawing without strokes or altText is rejected
-  const invalidSubmit = await client.post(`/api/learner/assessments/${assessmentId}/attempts`).set('X-CSRF-Token', adminCsrf).send({
+  const invalidSubmit = await learner.client.post(`/api/learner/assessments/${assessmentId}/attempts`).set('X-CSRF-Token', learner.csrf).send({
     menteeId,
     attemptId,
     answers: {
@@ -109,7 +110,7 @@ test('rich question types, rubrics, vector drawings, and manual grading work end
   assert.equal(invalidSubmit.status, 400)
 
   // Valid mixed submission: multi_select gets 2/3 pts, tf gets 2/2, sa gets 2/2 -> auto = 6 / 16
-  const validSubmit = await client.post(`/api/learner/assessments/${assessmentId}/attempts`).set('X-CSRF-Token', adminCsrf).send({
+  const validSubmit = await learner.client.post(`/api/learner/assessments/${assessmentId}/attempts`).set('X-CSRF-Token', learner.csrf).send({
     menteeId,
     attemptId,
     answers: {
@@ -162,7 +163,7 @@ test('rich question types, rubrics, vector drawings, and manual grading work end
 })
 
 test('assessment delivery rules: availability windows, start/resume idempotency, autosave, expiry, feedback policy, and extra attempts', async () => {
-  const { db, agent } = createTestContext()
+  const { db, app, agent } = createTestContext()
   const client = agent()
   const setup = await bootstrapAdmin(client)
   const adminCsrf = setup.body.csrfToken
@@ -183,6 +184,7 @@ test('assessment delivery rules: availability windows, start/resume idempotency,
     name: 'Nadia Mensah',
     email: 'nadia@example.test',
   })).body.mentee
+  const learner = await signInMentee(app, client, adminCsrf, mentee)
 
   const missingDeadline = await client.post('/api/assessments').set('X-CSRF-Token', adminCsrf).send({
     title: 'Bad feedback rule',
@@ -202,7 +204,7 @@ test('assessment delivery rules: availability windows, start/resume idempotency,
     availableUntil: futureEnd,
   })).body.assessment
   await client.patch(`/api/assessments/${upcoming.id}/status`).set('X-CSRF-Token', adminCsrf).send({ status: 'Published' })
-  const earlyStart = await client.post(`/api/learner/assessments/${upcoming.id}/start`).set('X-CSRF-Token', adminCsrf).send({ menteeId: mentee.id })
+  const earlyStart = await learner.client.post(`/api/learner/assessments/${upcoming.id}/start`).set('X-CSRF-Token', learner.csrf).send({ menteeId: mentee.id })
   assert.equal(earlyStart.status, 403)
 
   const openRes = await client.post('/api/assessments').set('X-CSRF-Token', adminCsrf).send({
@@ -220,12 +222,12 @@ test('assessment delivery rules: availability windows, start/resume idempotency,
   const openId = openRes.body.assessment.id
   await client.patch(`/api/assessments/${openId}/status`).set('X-CSRF-Token', adminCsrf).send({ status: 'Published' })
 
-  const start1 = await client.post(`/api/learner/assessments/${openId}/start`).set('X-CSRF-Token', adminCsrf).send({ menteeId: mentee.id })
+  const start1 = await learner.client.post(`/api/learner/assessments/${openId}/start`).set('X-CSRF-Token', learner.csrf).send({ menteeId: mentee.id })
   assert.equal(start1.status, 201)
   assert.equal(start1.body.resumed, false)
   assert.ok(start1.body.attempt.expiresAt)
 
-  const start2 = await client.post(`/api/learner/assessments/${openId}/start`).set('X-CSRF-Token', adminCsrf).send({ menteeId: mentee.id })
+  const start2 = await learner.client.post(`/api/learner/assessments/${openId}/start`).set('X-CSRF-Token', learner.csrf).send({ menteeId: mentee.id })
   assert.equal(start2.status, 200)
   assert.equal(start2.body.resumed, true)
   assert.equal(start2.body.attempt.id, start1.body.attempt.id)
@@ -239,19 +241,19 @@ test('assessment delivery rules: availability windows, start/resume idempotency,
   const firstId = start1.body.questions[0].id
   const attempt1 = start1.body.attempt.id
 
-  const autosave = await client.put(`/api/learner/attempts/${attempt1}/responses`).set('X-CSRF-Token', adminCsrf)
+  const autosave = await learner.client.put(`/api/learner/attempts/${attempt1}/responses`).set('X-CSRF-Token', learner.csrf)
     .send({ menteeId: mentee.id, answers: { [firstId]: correct[firstId] } })
   assert.equal(autosave.status, 200)
   assert.ok(autosave.body.lastSavedAt)
   assert.equal(autosave.body.questions.length, 1)
 
-  const learnerView = await client.get(`/api/learner/assessments/${mentee.id}`)
+  const learnerView = await learner.client.get(`/api/learner/assessments/${mentee.id}`)
   const openView = learnerView.body.assessments.find((a) => a.id === openId)
   assert.equal(openView.attemptCount, 1)
   assert.equal(openView.questions.length, 1, 'unreached sequential questions are not exposed')
   assert.deepEqual(openView.activeAttempt.draftAnswers, { [firstId]: correct[firstId] })
 
-  const advanced = await client.put(`/api/learner/attempts/${attempt1}/responses`).set('X-CSRF-Token', adminCsrf)
+  const advanced = await learner.client.put(`/api/learner/attempts/${attempt1}/responses`).set('X-CSRF-Token', learner.csrf)
     .send({ menteeId: mentee.id, answers: { [firstId]: correct[firstId] }, position: 1 })
   assert.equal(advanced.status, 200)
   assert.equal(advanced.body.furthestPosition, 1)
@@ -259,13 +261,13 @@ test('assessment delivery rules: availability windows, start/resume idempotency,
   const secondId = advanced.body.questions[1].id
 
   // Answers behind the learner are locked server-side even if the client tries to change them
-  const rewrite = await client.put(`/api/learner/attempts/${attempt1}/responses`).set('X-CSRF-Token', adminCsrf)
+  const rewrite = await learner.client.put(`/api/learner/attempts/${attempt1}/responses`).set('X-CSRF-Token', learner.csrf)
     .send({ menteeId: mentee.id, answers: { [firstId]: wrong[firstId], [secondId]: correct[secondId] } })
   assert.equal(rewrite.status, 200)
   const lockedDraft = JSON.parse(db.prepare('SELECT draft_answers_json FROM assessment_attempts WHERE id = ?').get(attempt1).draft_answers_json)
   assert.equal(lockedDraft[firstId], correct[firstId])
 
-  const submit1 = await client.post(`/api/learner/assessments/${openId}/attempts`).set('X-CSRF-Token', adminCsrf).send({
+  const submit1 = await learner.client.post(`/api/learner/assessments/${openId}/attempts`).set('X-CSRF-Token', learner.csrf).send({
     menteeId: mentee.id,
     attemptId: attempt1,
     answers: { [firstId]: wrong[firstId], [secondId]: correct[secondId] },
@@ -274,7 +276,7 @@ test('assessment delivery rules: availability windows, start/resume idempotency,
   assert.equal(submit1.body.attempt.resultsVisible, false)
   assert.equal(submit1.body.attempt.score, null)
 
-  const blockedStart = await client.post(`/api/learner/assessments/${openId}/start`).set('X-CSRF-Token', adminCsrf).send({ menteeId: mentee.id })
+  const blockedStart = await learner.client.post(`/api/learner/assessments/${openId}/start`).set('X-CSRF-Token', learner.csrf).send({ menteeId: mentee.id })
   assert.equal(blockedStart.status, 409)
 
   const missingReason = await client.post(`/api/assessments/${openId}/extra-attempts`)
@@ -293,20 +295,20 @@ test('assessment delivery rules: availability windows, start/resume idempotency,
   assert.equal(released.status, 200)
   assert.equal(released.body.assessment.resultsReleased, true)
 
-  const learnerAfterRelease = await client.get(`/api/learner/assessments/${mentee.id}`)
+  const learnerAfterRelease = await learner.client.get(`/api/learner/assessments/${mentee.id}`)
   const releasedView = learnerAfterRelease.body.assessments.find((a) => a.id === openId)
   assert.equal(releasedView.maxAttempts, 2)
   assert.equal(releasedView.latestSubmission.resultsVisible, true)
   assert.equal(releasedView.latestSubmission.score, '5 / 5')
 
-  const startSecond = await client.post(`/api/learner/assessments/${openId}/start`).set('X-CSRF-Token', adminCsrf).send({ menteeId: mentee.id })
+  const startSecond = await learner.client.post(`/api/learner/assessments/${openId}/start`).set('X-CSRF-Token', learner.csrf).send({ menteeId: mentee.id })
   assert.equal(startSecond.status, 201)
   const secondFirstId = startSecond.body.questions[0].id
-  await client.put(`/api/learner/attempts/${startSecond.body.attempt.id}/responses`).set('X-CSRF-Token', adminCsrf)
+  await learner.client.put(`/api/learner/attempts/${startSecond.body.attempt.id}/responses`).set('X-CSRF-Token', learner.csrf)
     .send({ menteeId: mentee.id, answers: { [secondFirstId]: correct[secondFirstId] } })
   db.prepare('UPDATE assessment_attempts SET expires_at = ? WHERE id = ?').run('2020-01-01T00:00:00.000Z', startSecond.body.attempt.id)
 
-  const lateAutosave = await client.put(`/api/learner/attempts/${startSecond.body.attempt.id}/responses`).set('X-CSRF-Token', adminCsrf)
+  const lateAutosave = await learner.client.put(`/api/learner/attempts/${startSecond.body.attempt.id}/responses`).set('X-CSRF-Token', learner.csrf)
     .send({ menteeId: mentee.id, answers: { [q1.id]: 'Accra', [q2.id]: '5' } })
   assert.equal(lateAutosave.status, 409)
   assert.equal(lateAutosave.body.expired, true)

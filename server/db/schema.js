@@ -227,5 +227,22 @@ export function applySchema(db) {
     );
     CREATE INDEX IF NOT EXISTS email_verification_user_idx
       ON email_verification_tokens (user_id);
+    CREATE TABLE IF NOT EXISTS oauth_identities (
+      provider TEXT NOT NULL,
+      subject TEXT NOT NULL,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      email TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (provider, subject)
+    );
+    CREATE INDEX IF NOT EXISTS oauth_identities_user_idx
+      ON oauth_identities (user_id);
+    CREATE TABLE IF NOT EXISTS oauth_states (
+      state_hash TEXT PRIMARY KEY,
+      provider TEXT NOT NULL,
+      code_verifier TEXT NOT NULL,
+      return_to TEXT,
+      expires_at TEXT NOT NULL
+    );
   `)
 }

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createTestContext } from './helpers.js'
+import { createTestContext, signInMentee } from './helpers.js'
 
 test('Phase 0 Auth: mentor signup, email verification, multi-org switching, and strict tenant isolation', async () => {
   const sentEmails = []
-  const { db, agent } = createTestContext({
+  const { db, app, agent } = createTestContext({
     onVerificationEmail: (payload) => sentEmails.push(payload),
   })
   const orgAClient = agent()
@@ -72,6 +72,7 @@ test('Phase 0 Auth: mentor signup, email verification, multi-org switching, and 
     name: 'Learner One',
     email: 'learner1@academy-a.test',
   })).body.mentee
+  const learnerA = await signInMentee(app, orgAClient, csrfA, menteeA, { password: 'password-mentee-2026' })
   const assessmentA = (await orgAClient.post('/api/assessments').set('X-CSRF-Token', csrfA).send({
     title: 'Org A Assessment',
     questionIds: [qA.id],
@@ -79,8 +80,8 @@ test('Phase 0 Auth: mentor signup, email verification, multi-org switching, and 
     securityMode: 'strict_web',
   })).body.assessment
   await orgAClient.patch(`/api/assessments/${assessmentA.id}/status`).set('X-CSRF-Token', csrfA).send({ status: 'Published' })
-  const startA = await orgAClient.post(`/api/learner/assessments/${assessmentA.id}/start`).set('X-CSRF-Token', csrfA).send({ menteeId: menteeA.id })
-  await orgAClient.post(`/api/learner/attempts/${startA.body.attempt.id}/security-events`).set('X-CSRF-Token', csrfA).send({
+  const startA = await learnerA.client.post(`/api/learner/assessments/${assessmentA.id}/start`).set('X-CSRF-Token', learnerA.csrf).send({ menteeId: menteeA.id })
+  await learnerA.client.post(`/api/learner/attempts/${startA.body.attempt.id}/security-events`).set('X-CSRF-Token', learnerA.csrf).send({
     menteeId: menteeA.id,
     eventType: 'visibility_hidden',
   })

@@ -54,10 +54,28 @@ export function createAuthMiddleware(db) {
     next()
   }
 
-  function checkLearnerAccess(req, mentee) {
+  /**
+   * Authorize a learner-area request for a mentee record.
+   * Staff (Owner/Admin/Mentor) may preview a mentee's assessments, but only the mentee themself may
+   * start, answer, submit, or report telemetry for an attempt (`write: true`), so nobody can sit an
+   * exam on a learner's behalf. Every caller must have a verified email address.
+   */
+  function checkLearnerAccess(req, mentee, { write = false } = {}) {
     const sessionUser = req.session?.user
     if (!sessionUser?.id) {
       return { ok: false, statusCode: 401, error: 'Sign-in is required.' }
+    }
+    const userRow = db.prepare('SELECT email, email_verified_at FROM users WHERE id = ?').get(sessionUser.id)
+    if (!userRow) {
+      return { ok: false, statusCode: 401, error: 'Sign-in is required.' }
+    }
+    if (!userRow.email_verified_at) {
+      return {
+        ok: false,
+        statusCode: 403,
+        error: 'Verify your email address before opening assessments.',
+        emailVerificationRequired: true,
+      }
     }
     const orgId = mentee.organisation_id || 'ORG-DEFAULT'
     const membership = db.prepare(`
@@ -67,11 +85,15 @@ export function createAuthMiddleware(db) {
     if (!membership || membership.status !== 'Active') {
       return { ok: false, statusCode: 403, error: 'You do not have access to this organisation.' }
     }
-    if (['Owner', 'Admin', 'Mentor'].includes(membership.role)) {
-      return { ok: true }
+    const isSelf = userRow.email.toLowerCase() === mentee.email.toLowerCase()
+    if (isSelf) {
+      return { ok: true, isSelf: true }
     }
-    if (membership.role === 'Mentee' && sessionUser.email?.toLowerCase() === mentee.email.toLowerCase()) {
-      return { ok: true }
+    if (['Owner', 'Admin', 'Mentor'].includes(membership.role)) {
+      if (write) {
+        return { ok: false, statusCode: 403, error: 'Only the assigned mentee can take this assessment. Staff can preview it but not start or submit attempts.' }
+      }
+      return { ok: true, isSelf: false }
     }
     return { ok: false, statusCode: 403, error: 'You can only view your own learner assessments.' }
   }

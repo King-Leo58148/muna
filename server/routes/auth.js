@@ -3,8 +3,10 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import bcrypt from 'bcryptjs'
 import { ensureWorkspaceBootstrap, uniqueSlugForOrg } from '../db.js'
 import { csrfMatches, requireAuth, verifyCsrf } from '../middleware/auth.js'
-import { hashInvitationToken, isValidEmail } from '../lib/validation.js'
+import { hashInvitationToken, validateNameAndEmail } from '../lib/validation.js'
 import { createVerificationTokenForUser, getUserOrganisations } from '../lib/workspaceHelpers.js'
+import { deliverVerificationEmail } from '../lib/verificationEmail.js'
+import { registerOAuthRoutes } from './oauth.js'
 
 /** Register authentication, signup, verification, and session lifecycle routes. */
 export function registerAuthRoutes(router, {
@@ -15,19 +17,12 @@ export function registerAuthRoutes(router, {
   orgSlug,
   authLimiter,
   onVerificationEmail,
+  oauth,
 }) {
-  async function sendVerificationEmail(payload) {
-    if (!onVerificationEmail) return !production
-    try {
-      await onVerificationEmail(payload)
-      return true
-    } catch (error) {
-      console.error('Verification email delivery failed:', error.code || 'unknown')
-      return false
-    }
-  }
+  const sendVerificationEmail = (payload) => deliverVerificationEmail({ onVerificationEmail, production }, payload)
 
-  function signUserIn(req, res, next, user, preferredOrgId = null, { statusCode = 200, extra = {} } = {}) {
+  /** Rotate the session id and store the signed-in user; calls back with the public session payload. */
+  function establishSession(req, user, preferredOrgId, done) {
     const organisations = getUserOrganisations(db, user.id, user.email)
     const activeOrg = (preferredOrgId && organisations.find((o) => o.id === preferredOrgId || o.slug === preferredOrgId))
       || organisations[0]
@@ -36,7 +31,7 @@ export function registerAuthRoutes(router, {
     const isBootstrapAdmin = Boolean(adminRow && adminRow.email === user.email.toLowerCase())
     req.session.regenerate((error) => {
       if (error) {
-        next(error)
+        done(error)
         return
       }
       const userSession = {
@@ -52,19 +47,30 @@ export function registerAuthRoutes(router, {
       req.session.csrfToken = randomBytes(32).toString('hex')
       req.session.save((saveError) => {
         if (saveError) {
-          next(saveError)
+          done(saveError)
           return
         }
-        res.status(statusCode).json({
+        done(null, {
           user: userSession,
           organisation: activeOrg,
           organisations,
           csrfToken: req.session.csrfToken,
-          ...extra,
         })
       })
     })
   }
+
+  function signUserIn(req, res, next, user, preferredOrgId = null, { statusCode = 200, extra = {} } = {}) {
+    establishSession(req, user, preferredOrgId, (error, payload) => {
+      if (error) {
+        next(error)
+        return
+      }
+      res.status(statusCode).json({ ...payload, ...extra })
+    })
+  }
+
+  registerOAuthRoutes(router, { db, production, oauth, establishSession })
 
   router.get('/auth/csrf', (req, res) => {
     if (!req.session.csrfToken) {
@@ -90,24 +96,25 @@ export function registerAuthRoutes(router, {
       const password = typeof req.body?.password === 'string' ? req.body.password : ''
       const confirmPassword = typeof req.body?.confirmPassword === 'string' ? req.body.confirmPassword : ''
       const submittedCode = typeof req.body?.setupCode === 'string' ? req.body.setupCode : ''
-      if (!name || name.length > 120 || !isValidEmail(email)) {
-        res.status(400).json({ error: 'Enter your name and a valid email address.' })
+      const identityError = validateNameAndEmail(name, email)
+      if (identityError) {
+        res.status(400).json(identityError)
         return
       }
       if (password.length < 10) {
-        res.status(400).json({ error: 'Your password must be at least 10 characters long.' })
+        res.status(400).json({ error: 'Your password must be at least 10 characters long.', field: 'password' })
         return
       }
       if (Buffer.byteLength(password, 'utf8') > 72) {
-        res.status(400).json({ error: 'Your password must be no more than 72 UTF-8 bytes.' })
+        res.status(400).json({ error: 'Your password must be no more than 72 UTF-8 bytes.', field: 'password' })
         return
       }
       if (password !== confirmPassword) {
-        res.status(400).json({ error: 'Your passwords do not match.' })
+        res.status(400).json({ error: 'Your passwords do not match.', field: 'confirmPassword' })
         return
       }
       if (!csrfMatches(setupCode, submittedCode)) {
-        res.status(403).json({ error: 'The setup code is incorrect.' })
+        res.status(403).json({ error: 'The setup code is incorrect.', field: 'setupCode' })
         return
       }
 
@@ -137,41 +144,42 @@ export function registerAuthRoutes(router, {
       const organisationName = typeof req.body?.organisationName === 'string' ? req.body.organisationName.trim() : ''
       const requestedSlug = typeof req.body?.slug === 'string' ? req.body.slug.trim().toLowerCase() : ''
 
-      if (!name || name.length > 120 || !isValidEmail(email)) {
-        res.status(400).json({ error: 'Enter your name and a valid email address.' })
+      const identityError = validateNameAndEmail(name, email)
+      if (identityError) {
+        res.status(400).json(identityError)
         return
       }
       if (password.length < 8) {
-        res.status(400).json({ error: 'Password must be at least 8 characters long.' })
+        res.status(400).json({ error: 'Password must be at least 8 characters long.', field: 'password' })
         return
       }
       if (Buffer.byteLength(password, 'utf8') > 72) {
-        res.status(400).json({ error: 'Password must be no more than 72 UTF-8 bytes.' })
+        res.status(400).json({ error: 'Password must be no more than 72 UTF-8 bytes.', field: 'password' })
         return
       }
-      if (!organisationName || organisationName.length > 120) {
-        res.status(400).json({ error: 'Organisation name must contain 1 to 120 characters.' })
+      if (organisationName.length < 2 || organisationName.length > 120) {
+        res.status(400).json({ error: 'Organisation name must be between 2 and 120 characters.', field: 'organisationName' })
         return
       }
       if (requestedSlug && !/^[a-z0-9][a-z0-9-]{1,47}$/.test(requestedSlug)) {
-        res.status(400).json({ error: 'Organisation slug must be 2–48 lowercase letters, numbers, or hyphens.' })
+        res.status(400).json({ error: 'Organisation slug must be 2–48 lowercase letters, numbers, or hyphens.', field: 'slug' })
         return
       }
 
       const existingUser = db.prepare('SELECT id FROM users WHERE lower(email) = ?').get(email)
       if (existingUser) {
-        res.status(409).json({ error: 'An account with this email already exists.' })
+        res.status(409).json({ error: 'An account with this email already exists.', field: 'email' })
         return
       }
 
       const passwordHash = await bcrypt.hash(password, 10)
       const signupTx = db.transaction(() => {
         if (db.prepare('SELECT id FROM users WHERE lower(email) = ?').get(email)) {
-          return { statusCode: 409, error: 'An account with this email already exists.' }
+          return { statusCode: 409, error: 'An account with this email already exists.', field: 'email' }
         }
         const slug = requestedSlug || uniqueSlugForOrg(db, organisationName)
         if (db.prepare('SELECT 1 FROM organisations WHERE slug = ?').get(slug)) {
-          return { statusCode: 409, error: 'This organisation slug is already taken.' }
+          return { statusCode: 409, error: 'This organisation slug is already taken.', field: 'slug' }
         }
         const now = new Date().toISOString()
         const userId = `U-${randomUUID().slice(0, 8).toUpperCase()}`
@@ -198,7 +206,7 @@ export function registerAuthRoutes(router, {
 
       const outcome = signupTx.immediate()
       if (outcome.error) {
-        res.status(outcome.statusCode).json({ error: outcome.error })
+        res.status(outcome.statusCode).json({ error: outcome.error, field: outcome.field })
         return
       }
       const emailSent = await sendVerificationEmail({ email, name, token: outcome.verificationToken })
@@ -216,7 +224,7 @@ export function registerAuthRoutes(router, {
   router.post('/auth/verify-email', authLimiter, verifyCsrf, (req, res) => {
     const token = typeof req.body?.token === 'string' ? req.body.token.trim() : ''
     if (!token || token.length > 200) {
-      res.status(400).json({ error: 'A verification token is required.' })
+      res.status(400).json({ error: 'A verification token is required.', field: 'token' })
       return
     }
     const tokenHash = hashInvitationToken(token)

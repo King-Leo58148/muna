@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
-import { bootstrapAdmin, createTestContext } from './helpers.js'
+import { bootstrapAdmin, createTestContext, signInMentee } from './helpers.js'
 
 test('secure web mode logs visibility events, surfaces integrity flags, and enforces strict focus-loss termination', async () => {
-  const { db, agent } = createTestContext()
+  const { db, app, agent } = createTestContext()
   const client = agent()
   const setup = await bootstrapAdmin(client)
   const adminCsrf = setup.body.csrfToken
@@ -25,6 +25,7 @@ test('secure web mode logs visibility events, surfaces integrity flags, and enfo
     name: 'Samir Patel',
     email: 'samir@example.test',
   })).body.mentee
+  const learner = await signInMentee(app, client, adminCsrf, mentee)
 
   // Standard web mode logs focus loss and raises a flag without terminating
   const stdAssessment = (await client.post('/api/assessments').set('X-CSRF-Token', adminCsrf).send({
@@ -35,8 +36,8 @@ test('secure web mode logs visibility events, surfaces integrity flags, and enfo
     requireFullscreen: true,
   })).body.assessment
   await client.patch(`/api/assessments/${stdAssessment.id}/status`).set('X-CSRF-Token', adminCsrf).send({ status: 'Published' })
-  const stdStart = await client.post(`/api/learner/assessments/${stdAssessment.id}/start`).set('X-CSRF-Token', adminCsrf).send({ menteeId: mentee.id })
-  const stdEvent = await client.post(`/api/learner/attempts/${stdStart.body.attempt.id}/security-events`).set('X-CSRF-Token', adminCsrf).send({
+  const stdStart = await learner.client.post(`/api/learner/assessments/${stdAssessment.id}/start`).set('X-CSRF-Token', learner.csrf).send({ menteeId: mentee.id })
+  const stdEvent = await learner.client.post(`/api/learner/attempts/${stdStart.body.attempt.id}/security-events`).set('X-CSRF-Token', learner.csrf).send({
     menteeId: mentee.id,
     eventType: 'visibility_hidden',
     detail: 'Switched tab briefly',
@@ -54,33 +55,56 @@ test('secure web mode logs visibility events, surfaces integrity flags, and enfo
   })).body.assessment
   await client.patch(`/api/assessments/${strictAssessment.id}/status`).set('X-CSRF-Token', adminCsrf).send({ status: 'Published' })
 
-  const strictStart = await client.post(`/api/learner/assessments/${strictAssessment.id}/start`).set('X-CSRF-Token', adminCsrf).send({ menteeId: mentee.id })
+  const strictStart = await learner.client.post(`/api/learner/assessments/${strictAssessment.id}/start`).set('X-CSRF-Token', learner.csrf).send({ menteeId: mentee.id })
   const strictAttemptId = strictStart.body.attempt.id
 
-  await client.put(`/api/learner/attempts/${strictAttemptId}/responses`).set('X-CSRF-Token', adminCsrf).send({
+  await learner.client.put(`/api/learner/attempts/${strictAttemptId}/responses`).set('X-CSRF-Token', learner.csrf).send({
     menteeId: mentee.id,
     answers: { [q1.id]: 'Data in transit' },
   })
 
-  const blurEvent = await client.post(`/api/learner/attempts/${strictAttemptId}/security-events`).set('X-CSRF-Token', adminCsrf).send({
+  const blurEvent = await learner.client.post(`/api/learner/attempts/${strictAttemptId}/security-events`).set('X-CSRF-Token', learner.csrf).send({
     menteeId: mentee.id,
     eventType: 'window_blur',
   })
   assert.equal(blurEvent.status, 201)
   assert.equal(blurEvent.body.terminated, false)
 
-  const hiddenEvent = await client.post(`/api/learner/attempts/${strictAttemptId}/security-events`).set('X-CSRF-Token', adminCsrf).send({
-    menteeId: mentee.id,
-    eventType: 'visibility_hidden',
-    detail: 'Tab switched',
-  })
+  const sendEvent = (eventType) => learner.client.post(`/api/learner/attempts/${strictAttemptId}/security-events`)
+    .set('X-CSRF-Token', learner.csrf).send({ menteeId: mentee.id, eventType, detail: 'Tab switched' })
+  const ageLastStrike = () => db.prepare('UPDATE assessment_attempts SET last_violation_at = ? WHERE id = ?')
+    .run(new Date(Date.now() - 10_000).toISOString(), strictAttemptId)
+
+  // Strike 1: a warning, not a termination
+  const strike1 = await sendEvent('visibility_hidden')
+  assert.equal(strike1.status, 201)
+  assert.equal(strike1.body.terminated, false)
+  assert.equal(strike1.body.strike, true)
+  assert.equal(strike1.body.violations, 1)
+  assert.equal(strike1.body.maxViolations, 3)
+
+  // One alt-tab fires several signals at once; they count as a single strike
+  const sameAction = await sendEvent('fullscreen_exited')
+  assert.equal(sameAction.body.strike, false)
+  assert.equal(sameAction.body.violations, 1)
+
+  ageLastStrike()
+  const strike2 = await sendEvent('visibility_hidden')
+  assert.equal(strike2.body.violations, 2)
+  assert.equal(strike2.body.terminated, false)
+
+  // Strike 3 locks the attempt and auto-submits the last saved answers
+  ageLastStrike()
+  const hiddenEvent = await sendEvent('visibility_hidden')
   assert.equal(hiddenEvent.status, 200)
   assert.equal(hiddenEvent.body.terminated, true)
-  assert.equal(hiddenEvent.body.reason, 'focus_lost')
+  assert.equal(hiddenEvent.body.reason, 'violation_limit')
   assert.equal(hiddenEvent.body.attempt.status, 'terminated_focus_lost')
   assert.equal(hiddenEvent.body.attempt.score, '4 / 8')
+  assert.equal(hiddenEvent.body.attempt.review.length, 2)
+  assert.deepEqual(hiddenEvent.body.attempt.review.map((item) => item.status).sort(), ['correct', 'incorrect'])
 
-  const lateSubmit = await client.post(`/api/learner/assessments/${strictAssessment.id}/attempts`).set('X-CSRF-Token', adminCsrf).send({
+  const lateSubmit = await learner.client.post(`/api/learner/assessments/${strictAssessment.id}/attempts`).set('X-CSRF-Token', learner.csrf).send({
     menteeId: mentee.id,
     attemptId: strictAttemptId,
     answers: { [q1.id]: 'Data in transit', [q2.id]: 'Forbidden' },
@@ -90,18 +114,20 @@ test('secure web mode logs visibility events, surfaces integrity flags, and enfo
   const flagsRes = await client.get('/api/flags')
   const strictFlag = flagsRes.body.flags.find((f) => f.attemptId === strictAttemptId)
   assert.ok(strictFlag)
-  assert.match(strictFlag.signal, /terminated/i)
+  assert.match(strictFlag.signal, /auto-submitted after 3 integrity strikes/i)
 
   const timelineRes = await client.get(`/api/attempts/${strictAttemptId}/security-events`)
   assert.equal(timelineRes.status, 200)
   assert.equal(timelineRes.body.attempt.status, 'terminated_focus_lost')
-  assert.equal(timelineRes.body.events.length, 2)
+  // blur + 4 focus events + 3 server-recorded strikes
+  assert.equal(timelineRes.body.events.length, 8)
+  assert.equal(timelineRes.body.events.filter((event) => event.eventType === 'violation_strike').length, 3)
 
   db.close()
 })
 
 test('assessment analytics, per-mentee history, formula-safe CSV export, and audit logs work end-to-end', async () => {
-  const { db, agent } = createTestContext()
+  const { db, app, agent } = createTestContext()
   const client = agent()
   const anonExport = await client.get('/api/assessments/AS-1/export.csv')
   assert.equal(anonExport.status, 401)
@@ -125,6 +151,7 @@ test('assessment analytics, per-mentee history, formula-safe CSV export, and aud
     name: '=HYPERLINK("https://evil.example","Click")',
     email: 'learner@example.test',
   })).body.mentee
+  const learner = await signInMentee(app, client, adminCsrf, mentee)
 
   const assessment = (await client.post('/api/assessments').set('X-CSRF-Token', adminCsrf).send({
     title: 'Security & Math Report',
@@ -134,13 +161,13 @@ test('assessment analytics, per-mentee history, formula-safe CSV export, and aud
   })).body.assessment
   await client.patch(`/api/assessments/${assessment.id}/status`).set('X-CSRF-Token', adminCsrf).send({ status: 'Published' })
 
-  const start = await client.post(`/api/learner/assessments/${assessment.id}/start`).set('X-CSRF-Token', adminCsrf).send({ menteeId: mentee.id })
+  const start = await learner.client.post(`/api/learner/assessments/${assessment.id}/start`).set('X-CSRF-Token', learner.csrf).send({ menteeId: mentee.id })
   const attemptId = start.body.attempt.id
-  await client.post(`/api/learner/attempts/${attemptId}/security-events`).set('X-CSRF-Token', adminCsrf).send({
+  await learner.client.post(`/api/learner/attempts/${attemptId}/security-events`).set('X-CSRF-Token', learner.csrf).send({
     menteeId: mentee.id,
     eventType: 'visibility_hidden',
   })
-  await client.post(`/api/learner/assessments/${assessment.id}/attempts`).set('X-CSRF-Token', adminCsrf).send({
+  await learner.client.post(`/api/learner/assessments/${assessment.id}/attempts`).set('X-CSRF-Token', learner.csrf).send({
     menteeId: mentee.id,
     attemptId,
     answers: { [q1.id]: '2', [q2.id]: 'Scrambles plaintext with a key.' },
@@ -183,7 +210,7 @@ test('assessment analytics, per-mentee history, formula-safe CSV export, and aud
 })
 
 test('Safe Exam Browser (SEB) mode generates config on publish and rejects ordinary browsers (FR-12)', async () => {
-  const { db, agent } = createTestContext()
+  const { db, app, agent } = createTestContext()
   const client = agent()
   const setup = await bootstrapAdmin(client, { name: 'Admin', email: 'admin@example.test' })
   const adminCsrf = setup.body.csrfToken
@@ -199,6 +226,7 @@ test('Safe Exam Browser (SEB) mode generates config on publish and rejects ordin
     name: 'Kofi Exam',
     email: 'kofi@example.test',
   })).body.mentee
+  const learner = await signInMentee(app, client, adminCsrf, mentee)
 
   const customBek = 'a'.repeat(64)
   const draft = (await client.post('/api/assessments').set('X-CSRF-Token', adminCsrf).send({
@@ -221,19 +249,19 @@ test('Safe Exam Browser (SEB) mode generates config on publish and rejects ordin
   assert.equal(sebMeta.status, 200)
   assert.match(sebMeta.body.sebConfigKey, /^[a-f0-9]{64}$/)
 
-  const sebFile = await client.get(`/api/learner/assessments/${draft.id}/seb-config?menteeId=${mentee.id}`)
+  const sebFile = await learner.client.get(`/api/learner/assessments/${draft.id}/seb-config?menteeId=${mentee.id}`)
   assert.equal(sebFile.status, 200)
   assert.ok(sebFile.text.includes('<key>sendBrowserExamKey</key>'))
   assert.ok(sebFile.text.includes(`<string>${sebMeta.body.sebConfigKey}</string>`))
 
-  const ordinaryStart = await client
-    .post(`/api/learner/assessments/${draft.id}/start`).set('X-CSRF-Token', adminCsrf)
+  const ordinaryStart = await learner.client
+    .post(`/api/learner/assessments/${draft.id}/start`).set('X-CSRF-Token', learner.csrf)
     .set('User-Agent', 'Mozilla/5.0 SEB/3.7.0')
     .send({ menteeId: mentee.id })
   assert.equal(ordinaryStart.status, 403)
   assert.equal(ordinaryStart.body.sebRequired, true)
 
-  const ordinaryCheck = await client.get(`/api/learner/assessments/${draft.id}/seb-check?menteeId=${mentee.id}`)
+  const ordinaryCheck = await learner.client.get(`/api/learner/assessments/${draft.id}/seb-check?menteeId=${mentee.id}`)
   assert.equal(ordinaryCheck.status, 200)
   assert.equal(ordinaryCheck.body.sebVerified, false)
 
@@ -242,37 +270,37 @@ test('Safe Exam Browser (SEB) mode generates config on publish and rejects ordin
   }
 
   const startPath = `/api/learner/assessments/${draft.id}/start`
-  const sebCheckValid = await client
+  const sebCheckValid = await learner.client
     .get(`/api/learner/assessments/${draft.id}/seb-check?menteeId=${mentee.id}`)
     .set('Host', '127.0.0.1:80')
     .set('X-SafeExamBrowser-ConfigKeyHash', sebRequestHash(`/api/learner/assessments/${draft.id}/seb-check?menteeId=${mentee.id}`, sebMeta.body.sebConfigKey))
   assert.equal(sebCheckValid.status, 200)
   assert.equal(sebCheckValid.body.sebVerified, true)
 
-  const validStart = await client
-    .post(startPath).set('X-CSRF-Token', adminCsrf)
+  const validStart = await learner.client
+    .post(startPath).set('X-CSRF-Token', learner.csrf)
     .set('Host', '127.0.0.1:80')
     .set('X-SafeExamBrowser-ConfigKeyHash', sebRequestHash(startPath, sebMeta.body.sebConfigKey))
     .send({ menteeId: mentee.id })
   assert.equal(validStart.status, 201)
   const attemptId = validStart.body.attempt.id
 
-  const blockedSave = await client
-    .put(`/api/learner/attempts/${attemptId}/responses`).set('X-CSRF-Token', adminCsrf)
+  const blockedSave = await learner.client
+    .put(`/api/learner/attempts/${attemptId}/responses`).set('X-CSRF-Token', learner.csrf)
     .send({ menteeId: mentee.id, answers: { [q.id]: 'Safe Exam Browser' } })
   assert.equal(blockedSave.status, 403)
 
   const savePath = `/api/learner/attempts/${attemptId}/responses`
-  const validSave = await client
-    .put(savePath).set('X-CSRF-Token', adminCsrf)
+  const validSave = await learner.client
+    .put(savePath).set('X-CSRF-Token', learner.csrf)
     .set('Host', '127.0.0.1:80')
     .set('X-SafeExamBrowser-RequestHash', sebRequestHash(savePath, customBek))
     .send({ menteeId: mentee.id, answers: { [q.id]: 'Safe Exam Browser' } })
   assert.equal(validSave.status, 200)
 
   const submitPath = `/api/learner/assessments/${draft.id}/attempts`
-  const validSubmit = await client
-    .post(submitPath).set('X-CSRF-Token', adminCsrf)
+  const validSubmit = await learner.client
+    .post(submitPath).set('X-CSRF-Token', learner.csrf)
     .set('Host', '127.0.0.1:80')
     .set('X-SafeExamBrowser-ConfigKeyHash', sebRequestHash(submitPath, sebMeta.body.sebConfigKey))
     .send({ menteeId: mentee.id, attemptId, answers: { [q.id]: 'Safe Exam Browser' } })

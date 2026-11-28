@@ -33,3 +33,5 @@ data-old/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
+# Copied from node_modules by scripts/copy-mediapipe.js
+public/mediapipe/wasm/

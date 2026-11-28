@@ -36,3 +36,19 @@ export function createVerificationEmailSender({ appOrigin, smtpUrl, from }) {
     })
   }
 }
+
+/**
+ * Deliver a verification email through the configured sender.
+ * Without a sender (local development) delivery is reported as successful so the dev link can be used;
+ * in production a missing or failing sender reports failure.
+ */
+export async function deliverVerificationEmail({ onVerificationEmail, production }, payload) {
+  if (!onVerificationEmail) return !production
+  try {
+    await onVerificationEmail(payload)
+    return true
+  } catch (error) {
+    console.error('Verification email delivery failed:', error.code || 'unknown')
+    return false
+  }
+}

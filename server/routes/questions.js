@@ -3,9 +3,89 @@ import { verifyCsrf } from '../middleware/auth.js'
 import { normalizeQuestionInput, validateQuestion } from '../question-utils.js'
 import { pagination } from '../lib/validation.js'
 import { addQuestion } from '../lib/workspaceHelpers.js'
+import rateLimit from 'express-rate-limit'
+import { GENERATABLE_TYPES, GeneratorError, MAX_GENERATED_QUESTIONS, draftToQuestionInput } from '../lib/questionGenerator.js'
+
+/** Validate an AI generation request, returning `{ error, field }` for the first problem found. */
+export function validateGenerateRequest(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return { error: 'Describe the questions you want generated.' }
+  const topic = typeof body.topic === 'string' ? body.topic.trim() : ''
+  if (topic.length < 3) return { error: 'Enter a topic of at least 3 characters.', field: 'topic' }
+  if (topic.length > 300) return { error: 'Keep the topic to 300 characters or fewer.', field: 'topic' }
+  const count = Number(body.count ?? 5)
+  if (!Number.isInteger(count) || count < 1 || count > MAX_GENERATED_QUESTIONS) {
+    return { error: `Choose between 1 and ${MAX_GENERATED_QUESTIONS} questions per request.`, field: 'count' }
+  }
+  const types = body.types ?? ['mcq']
+  if (!Array.isArray(types) || types.length === 0) return { error: 'Choose at least one question type.', field: 'types' }
+  if (types.some((type) => !GENERATABLE_TYPES.includes(type))) return { error: 'One of the chosen question types is not supported.', field: 'types' }
+  const difficulty = body.difficulty ?? 'Mixed'
+  if (!['Easy', 'Medium', 'Hard', 'Mixed'].includes(difficulty)) return { error: 'Difficulty must be Easy, Medium, Hard, or Mixed.', field: 'difficulty' }
+  if (body.notes !== undefined && (typeof body.notes !== 'string' || body.notes.length > 500)) {
+    return { error: 'Keep notes to 500 characters or fewer.', field: 'notes' }
+  }
+  return null
+}
 
 /** Register organisation-scoped question bank routes. */
-export function registerQuestionRoutes(router, db) {
+export function registerQuestionRoutes(router, db, { questionGenerator = null } = {}) {
+  const generateLimiter = rateLimit({
+    windowMs: 60 * 60 * 1000,
+    limit: 30,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    keyGenerator: (req) => `ai:${req.session?.user?.id || 'anon'}`,
+    message: { error: 'You have generated a lot of questions this hour. Try again later.' },
+  })
+
+  /** Ask the AI for draft questions. Drafts are returned for mentor review and are not saved until imported. */
+  router.post('/questions/generate', verifyCsrf, generateLimiter, async (req, res, next) => {
+    const validationError = validateGenerateRequest(req.body)
+    if (validationError) {
+      res.status(400).json(validationError)
+      return
+    }
+    if (!questionGenerator) {
+      res.status(503).json({ error: 'AI question generation is not set up on this server. Ask your administrator to install Ollama and set OLLAMA_MODEL.' })
+      return
+    }
+    const topic = req.body.topic.trim()
+    const types = [...new Set(req.body.types ?? ['mcq'])]
+    const count = Number(req.body.count ?? 5)
+    try {
+      const result = await questionGenerator({
+        topic,
+        count,
+        types,
+        difficulty: req.body.difficulty ?? 'Mixed',
+        notes: typeof req.body.notes === 'string' ? req.body.notes.trim() : '',
+      })
+      const tags = [topic.slice(0, 40)]
+      const drafts = []
+      let rejected = 0
+      for (const raw of result.questions.slice(0, count)) {
+        if (!raw || !types.includes(raw.type)) {
+          rejected += 1
+          continue
+        }
+        const input = draftToQuestionInput(raw, tags)
+        if (validateQuestion(input)) rejected += 1
+        else drafts.push(input)
+      }
+      if (drafts.length === 0) {
+        res.status(502).json({ error: 'The AI did not return any usable questions. Try a more specific topic.' })
+        return
+      }
+      res.json({ questions: drafts, rejected, usage: result.usage })
+    } catch (error) {
+      if (error instanceof GeneratorError) {
+        res.status(error.statusCode).json({ error: error.message })
+      } else {
+        next(error)
+      }
+    }
+  })
+
   router.get('/questions', (req, res) => {
     const { page, limit, offset } = pagination(req)
     const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : ''

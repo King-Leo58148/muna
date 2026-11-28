@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import Button from '../components/ui/Button'
 import Input from '../components/ui/Input'
 import Brand from '../components/ui/Brand'
+import SsoButtons from '../components/ui/SsoButtons'
 import apiRequest, { requestCsrfToken } from '../dashboard/services/adminApi'
 
 export default function InviteAccept({ token }) {
@@ -15,6 +16,10 @@ export default function InviteAccept({ token }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [acceptedResult, setAcceptedResult] = useState(null)
+  const [sessionUser, setSessionUser] = useState(null)
+  const [fieldErrors, setFieldErrors] = useState({})
+  const [signInRequired, setSignInRequired] = useState(false)
+  const returnPath = `/invite/${encodeURIComponent(token)}`
 
   useEffect(() => {
     let active = true
@@ -23,12 +28,15 @@ export default function InviteAccept({ token }) {
       setLoadError('')
       setSubmitError('')
       try {
-        const [{ csrfToken: nextCsrf }, preview] = await Promise.all([
+        if (!token) throw new Error('This invitation link is incomplete. Ask your mentor to send it again.')
+        const [{ csrfToken: nextCsrf }, preview, me] = await Promise.all([
           requestCsrfToken(),
           apiRequest(`/invitations/${encodeURIComponent(token)}`),
+          apiRequest('/auth/me').catch(() => null),
         ])
         if (!active) return
         setCsrfToken(nextCsrf)
+        setSessionUser(me?.user || null)
         setInvitation(preview.invitation)
         setStatus('ready')
       } catch (error) {
@@ -41,23 +49,56 @@ export default function InviteAccept({ token }) {
     return () => { active = false }
   }, [token])
 
-  async function handleAccept(event) {
-    event.preventDefault()
+  function validateForm() {
+    const errors = {}
+    if (!name.trim()) errors.name = 'Enter your full name.'
+    else if (name.trim().length > 120) errors.name = 'Your name must be 120 characters or fewer.'
+    if (!email.trim()) errors.email = 'Enter your email address.'
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) errors.email = 'Enter a valid email address, like name@example.com.'
+    if (!password) errors.password = 'Enter a password.'
+    else if (password.length < 8) errors.password = 'Password must be at least 8 characters long.'
+    return errors
+  }
+
+  async function accept(body) {
     setSubmitError('')
+    setSignInRequired(false)
     setSubmitting(true)
     try {
       const result = await apiRequest(`/invitations/${encodeURIComponent(token)}/accept`, {
         method: 'POST',
-        body: { name, email, password },
+        body,
         csrfToken,
       })
       setAcceptedResult(result)
       setStatus('accepted')
     } catch (error) {
       setSubmitError(error.message)
+      if (error.field) setFieldErrors({ [error.field]: error.message })
+      if (error.payload?.state === 'SignInRequired') setSignInRequired(true)
     } finally {
       setSubmitting(false)
     }
+  }
+
+  async function handleAccept(event) {
+    event.preventDefault()
+    const errors = validateForm()
+    setFieldErrors(errors)
+    if (Object.keys(errors).length) {
+      setSubmitError('Fix the highlighted fields and try again.')
+      return
+    }
+    await accept({ name: name.trim(), email: email.trim(), password })
+  }
+
+  function clearFieldError(field) {
+    setFieldErrors((current) => {
+      if (!current[field]) return current
+      const next = { ...current }
+      delete next[field]
+      return next
+    })
   }
 
   return (
@@ -111,15 +152,30 @@ export default function InviteAccept({ token }) {
                   : ''}
               </p>
 
-              <form className="auth-form" onSubmit={handleAccept}>
+              {sessionUser && (
+                <div className="auth-form">
+                  <Button className="auth-submit" type="button" disabled={submitting} onClick={() => accept({ useSession: true })}>
+                    {submitting ? 'Accepting…' : `Accept as ${sessionUser.email}`}
+                  </Button>
+                  {submitError && <p className="auth-notice auth-notice-error" role="alert">{submitError}</p>}
+                  <p className="auth-description">Not you? <a className="auth-inline-link" href={`/login?returnTo=${encodeURIComponent(returnPath)}`}>Sign in with a different account</a>.</p>
+                </div>
+              )}
+
+              {!sessionUser && <SsoButtons returnTo={returnPath} divider="or create an account with email" />}
+
+              {!sessionUser && (
+              <form className="auth-form" onSubmit={handleAccept} noValidate>
                 <Input
                   id="invite-name"
                   label="Full name"
                   name="name"
                   autoComplete="name"
                   placeholder="Your name"
+                  maxLength={120}
                   value={name}
-                  onChange={(event) => setName(event.target.value)}
+                  onChange={(event) => { setName(event.target.value); clearFieldError('name') }}
+                  error={fieldErrors.name}
                   required
                 />
                 <Input
@@ -130,7 +186,8 @@ export default function InviteAccept({ token }) {
                   autoComplete="email"
                   placeholder="you@example.com"
                   value={email}
-                  onChange={(event) => setEmail(event.target.value)}
+                  onChange={(event) => { setEmail(event.target.value); clearFieldError('email') }}
+                  error={fieldErrors.email}
                   required
                 />
                 <Input
@@ -143,14 +200,19 @@ export default function InviteAccept({ token }) {
                   placeholder="At least 8 characters"
                   hint="New accounts need at least 8 characters. Existing accounts must enter their current password."
                   value={password}
-                  onChange={(event) => setPassword(event.target.value)}
+                  onChange={(event) => { setPassword(event.target.value); clearFieldError('password') }}
+                  error={fieldErrors.password}
                   required
                 />
-                {submitError && <p className="auth-notice" role="alert">{submitError}</p>}
+                {submitError && !Object.keys(fieldErrors).length && <p className="auth-notice auth-notice-error" role="alert">{submitError}</p>}
+                {signInRequired && (
+                  <a className="auth-home-link" href={`/login?returnTo=${encodeURIComponent(returnPath)}`}>Sign in to accept this invitation</a>
+                )}
                 <Button className="auth-submit" type="submit" disabled={submitting}>
                   {submitting ? 'Accepting…' : `Accept invitation as ${invitation.role}`}
                 </Button>
               </form>
+              )}
               <a className="auth-home-link" href="/">Back to Muna home</a>
             </>
           )}
@@ -164,12 +226,24 @@ export default function InviteAccept({ token }) {
                   ? `You are already an active ${acceptedResult.member.role} in ${acceptedResult.organisation.name}.`
                   : `You joined ${acceptedResult.organisation.name} as ${acceptedResult.member.role}.`}
               </p>
+              {acceptedResult.emailVerificationRequired && (
+                <p className="auth-notice" role="status">
+                  {acceptedResult.emailSent === false
+                    ? 'We could not send your verification email. Log in and choose “Resend verification email”.'
+                    : 'Check your inbox and verify your email address before opening assessments.'}
+                </p>
+              )}
+              {acceptedResult.verificationToken && (
+                <a className="auth-home-link" href={`/verify-email#token=${encodeURIComponent(acceptedResult.verificationToken)}`}>
+                  Verify your email (development link)
+                </a>
+              )}
               {acceptedResult.menteeId && (
                 <a className="auth-home-link" href={`/#/learner/${encodeURIComponent(acceptedResult.menteeId)}`}>
                   Open assigned assessments
                 </a>
               )}
-              <a className="auth-home-link" href="/login">Log in to continue</a>
+              {!sessionUser && <a className="auth-home-link" href="/login">Log in to continue</a>}
             </>
           )}
         </div>

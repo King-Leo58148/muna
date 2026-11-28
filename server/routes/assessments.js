@@ -1,9 +1,30 @@
+import bcrypt from 'bcryptjs'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { assessmentFromRow } from '../db.js'
 import { verifyCsrf } from '../middleware/auth.js'
 import { buildSebConfigPlist } from '../lib/seb.js'
 import { normalizeAssessmentSettings, pagination, validateAssessment } from '../lib/validation.js'
 import { logAudit } from '../lib/workspaceHelpers.js'
+
+/**
+ * Store camera, strike-limit and password settings. Passwords are bcrypt-hashed and never returned.
+ * For each password: omitted keeps the current one, '' or null clears it, and a string replaces it.
+ */
+function applyProctoringSettings(db, assessmentId, body) {
+  const requireCamera = body.requireCamera || body.recordCamera ? 1 : 0
+  const recordCamera = body.recordCamera ? 1 : 0
+  const maxViolations = body.maxViolations === undefined || body.maxViolations === null || body.maxViolations === ''
+    ? 3
+    : Number(body.maxViolations)
+  db.prepare('UPDATE assessments SET require_camera = ?, record_camera = ?, max_violations = ? WHERE id = ?')
+    .run(requireCamera, recordCamera, maxViolations, assessmentId)
+  for (const [key, column] of [['startPassword', 'start_password_hash'], ['exitPassword', 'exit_password_hash']]) {
+    const value = body[key]
+    if (value === undefined) continue
+    const hash = typeof value === 'string' && value.trim() ? bcrypt.hashSync(value.trim(), 10) : null
+    db.prepare(`UPDATE assessments SET ${column} = ? WHERE id = ?`).run(hash, assessmentId)
+  }
+}
 
 /** Register organisation-scoped assessment authoring, SEB, and publishing routes. */
 export function registerAssessmentRoutes(router, db) {
@@ -76,6 +97,7 @@ export function registerAssessmentRoutes(router, db) {
       menteeIds.forEach((menteeId) => insertAssignment.run(assessmentId, menteeId, now))
     })
     insertAssessment()
+    applyProctoringSettings(db, assessmentId, req.body)
     const row = db.prepare('SELECT * FROM assessments WHERE id = ?').get(assessmentId)
     res.status(201).json({ assessment: assessmentFromRow(db, row) })
   })
@@ -288,6 +310,7 @@ export function registerAssessmentRoutes(router, db) {
       req.body.menteeIds.forEach((menteeId) => insertAssignment.run(req.params.id, menteeId, now))
     })
     updateAssessment()
+    applyProctoringSettings(db, req.params.id, req.body)
     const row = db.prepare('SELECT * FROM assessments WHERE id = ?').get(req.params.id)
     res.json({ assessment: assessmentFromRow(db, row) })
   })

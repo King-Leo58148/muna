@@ -8,23 +8,44 @@ export function getActiveOrganisationId() {
   return activeOrganisationId
 }
 
+/** Turn an HTTP failure into a message a person can act on when the server did not send one. */
+function fallbackMessage(status) {
+  if (status === 401) return 'Your session has ended. Sign in again to continue.'
+  if (status === 403) return 'You do not have permission to do that.'
+  if (status === 404) return 'We could not find what you were looking for.'
+  if (status === 413) return 'That is too large to upload. Try something smaller.'
+  if (status === 429) return 'Too many attempts. Wait a few minutes and try again.'
+  if (status >= 500) return 'The server ran into a problem. Please try again in a moment.'
+  return 'The request could not be completed.'
+}
+
 async function apiRequest(path, { method = 'GET', body, csrfToken, organisationId } = {}) {
-  const headers = {}
+  const headers = { Accept: 'application/json' }
   const orgId = organisationId !== undefined ? organisationId : activeOrganisationId
   if (orgId) headers['X-Organisation-Id'] = orgId
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (method !== 'GET' && csrfToken) headers['X-CSRF-Token'] = csrfToken
-  const response = await fetch(`/api${path}`, {
-    method,
-    credentials: 'same-origin',
-    headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
-  })
-  const payload = await response.json()
+  let response
+  try {
+    response = await fetch(`/api${path}`, {
+      method,
+      credentials: 'same-origin',
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  } catch {
+    const error = new Error('We could not reach Muna. Check your internet connection and try again.')
+    error.status = 0
+    error.payload = {}
+    throw error
+  }
+  // A proxy or gateway may answer with HTML; never surface a JSON parse error to the user.
+  const payload = await response.json().catch(() => ({}))
   if (!response.ok) {
-    const error = new Error(payload.error || 'The request could not be completed.')
+    const error = new Error(payload.error || fallbackMessage(response.status))
     error.status = response.status
     error.payload = payload
+    error.field = typeof payload.field === 'string' ? payload.field : null
     throw error
   }
   return payload

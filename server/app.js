@@ -21,6 +21,7 @@ import { registerMenteeRoutes } from './routes/mentees.js'
 import { registerAssessmentRoutes } from './routes/assessments.js'
 import { registerReviewRoutes } from './routes/reviews.js'
 import { registerReportRoutes } from './routes/reports.js'
+import { registerLearnerRecordingRoutes, registerRecordingReviewRoutes } from './routes/recordings.js'
 
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000
 
@@ -35,6 +36,9 @@ export function createApp({
   orgName = 'Muna Workspace',
   orgSlug = 'muna-workspace',
   onVerificationEmail,
+  oauth = { providers: {} },
+  questionGenerator = null,
+  recordingsPath = null,
 }) {
   const app = express()
   const router = express.Router()
@@ -61,10 +65,13 @@ export function createApp({
     contentSecurityPolicy: production ? {
       directives: {
         defaultSrc: ["'self'"],
-        scriptSrc: ["'self'"],
+        // 'wasm-unsafe-eval' lets the self-hosted face-detection WebAssembly compile; no inline script is allowed.
+        scriptSrc: ["'self'", "'wasm-unsafe-eval'"],
         styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
         fontSrc: ["'self'", 'https://fonts.gstatic.com'],
-        imgSrc: ["'self'", 'data:'],
+        imgSrc: ["'self'", 'data:', 'blob:'],
+        mediaSrc: ["'self'", 'blob:'],
+        workerSrc: ["'self'", 'blob:'],
         connectSrc: ["'self'"],
         objectSrc: ["'none'"],
         baseUri: ["'self'"],
@@ -109,19 +116,22 @@ export function createApp({
     orgSlug,
     authLimiter,
     onVerificationEmail,
+    oauth,
   })
-  registerPublicInvitationRoutes(router, { db, inviteLimiter })
+  registerPublicInvitationRoutes(router, { db, inviteLimiter, production, onVerificationEmail })
   registerLearnerRoutes(router, { db, checkLearnerAccess: auth.checkLearnerAccess })
+  registerLearnerRecordingRoutes(router, { db, checkLearnerAccess: auth.checkLearnerAccess, recordingsPath })
   registerOrganisationRoutes(router, { db, requireVerifiedEmail: auth.requireVerifiedEmail })
   registerOrgScopedAdminRoutes(router, { auth, handlers: memberInviteHandlers })
 
   router.use(requireAuth, auth.requireVerifiedEmail, auth.resolveOrgContext)
 
-  registerQuestionRoutes(router, db)
+  registerQuestionRoutes(router, db, { questionGenerator })
   registerMenteeRoutes(router, db)
   registerAssessmentRoutes(router, db)
   registerReviewRoutes(router, db)
   registerReportRoutes(router, db)
+  registerRecordingReviewRoutes(router, { db, recordingsPath })
   registerActiveWorkspaceMemberRoutes(router, { requireOrgAdmin: auth.requireOrgAdmin, handlers: memberInviteHandlers })
 
   app.use('/api', router)

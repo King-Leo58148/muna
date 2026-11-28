@@ -142,27 +142,29 @@ export function recordSecurityEvent(db, { attempt, assessment, mentee, eventType
       GROUP BY event_type
     `).all(attempt.id, ...FLAGGABLE_SECURITY_EVENTS)
     const byType = Object.fromEntries(counts.map((row) => [row.event_type, row.count]))
+    const plural = (count, word, many = `${word}s`) => `${count} ${count === 1 ? word : many}`
     const focusCount = (byType.visibility_hidden || 0) + (byType.fullscreen_exited || 0)
-    const isStrictTermination = assessment.security_mode === 'strict_web' && eventType === 'visibility_hidden'
+    const cameraCount = (byType.face_missing || 0) + (byType.multiple_faces || 0) + (byType.camera_stopped || 0)
     const parts = []
-    if (focusCount) parts.push(`${focusCount} focus/full-screen exit${focusCount === 1 ? '' : 's'}`)
-    if (byType.clipboard_paste) parts.push(`${byType.clipboard_paste} paste attempt${byType.clipboard_paste === 1 ? '' : 's'}`)
-    if (byType.multiple_tabs) parts.push(`${byType.multiple_tabs} duplicate-tab signal${byType.multiple_tabs === 1 ? '' : 's'}`)
-    if (byType.session_mismatch) parts.push(`${byType.session_mismatch} access${byType.session_mismatch === 1 ? '' : 'es'} from another sign-in session`)
-    const signalTitle = isStrictTermination
-      ? 'Attempt terminated — page focus lost in strict web mode'
-      : eventType === 'session_mismatch'
-        ? 'Attempt used from a second sign-in session'
-        : eventType === 'multiple_tabs'
-          ? 'Assessment opened in more than one tab'
-          : eventType === 'clipboard_paste'
-            ? 'Paste attempted during assessment'
-            : 'Page focus or full-screen change during assessment'
-    const signalDetail = `${isStrictTermination ? `Strict web mode locked attempt ${attempt.id} on visibility loss. ` : ''}Recorded during attempt ${attempt.id}: ${parts.join(', ')}.`
+    if (focusCount) parts.push(plural(focusCount, 'focus/full-screen exit'))
+    if (byType.clipboard_paste) parts.push(plural(byType.clipboard_paste, 'paste attempt'))
+    if (byType.multiple_tabs) parts.push(plural(byType.multiple_tabs, 'duplicate-tab signal'))
+    if (byType.session_mismatch) parts.push(plural(byType.session_mismatch, 'access from another sign-in session', 'accesses from another sign-in session'))
+    if (cameraCount) parts.push(plural(cameraCount, 'camera alert'))
+    const TITLES = {
+      session_mismatch: 'Attempt used from a second sign-in session',
+      multiple_tabs: 'Assessment opened in more than one tab',
+      clipboard_paste: 'Paste attempted during assessment',
+      face_missing: 'Learner left the camera view',
+      multiple_faces: 'More than one person on camera',
+      camera_stopped: 'Camera was turned off during assessment',
+    }
+    const signalTitle = TITLES[eventType] || 'Page focus or full-screen change during assessment'
+    const signalDetail = `Recorded during attempt ${attempt.id}: ${parts.join(', ')}.`
     const existingFlag = db.prepare('SELECT * FROM flags WHERE attempt_id = ?').get(attempt.id)
     if (existingFlag) {
       // Keep the strongest headline: a termination notice is never replaced by a softer signal.
-      const keepTitle = existingFlag.signal.startsWith('Attempt terminated') && !isStrictTermination
+      const keepTitle = existingFlag.signal.startsWith('Attempt auto-submitted')
       db.prepare(`UPDATE flags SET signal = ?, detail = ?, level = CASE WHEN level = 'Dismissed' THEN 'Needs review' ELSE level END WHERE id = ?`)
         .run(keepTitle ? existingFlag.signal : signalTitle, signalDetail, existingFlag.id)
     } else {
@@ -387,4 +389,125 @@ export function expireOverdueAttemptIfNeeded(db, assessment, mentee, attempt) {
     allowPartial: true,
   }))
   return tx.immediate()
+}
+
+/**
+ * Finalize every in-progress attempt whose deadline has passed, using its last server-saved draft.
+ * Runs on a timer so mentor reports never show stale "in progress" attempts for learners who walked away.
+ */
+export function sweepOverdueAttempts(db, nowMs = Date.now()) {
+  const overdue = db.prepare(`
+    SELECT * FROM assessment_attempts
+    WHERE status = 'in_progress' AND expires_at IS NOT NULL AND expires_at != '' AND expires_at <= ?
+    LIMIT 200
+  `).all(new Date(nowMs).toISOString())
+  let finalized = 0
+  for (const attempt of overdue) {
+    const assessment = db.prepare('SELECT * FROM assessments WHERE id = ?').get(attempt.assessment_id)
+    const mentee = db.prepare('SELECT * FROM mentees WHERE id = ?').get(attempt.mentee_id)
+    if (!assessment || !mentee) continue
+    try {
+      const fresh = db.prepare('SELECT * FROM assessment_attempts WHERE id = ?').get(attempt.id)
+      if (expireOverdueAttemptIfNeeded(db, assessment, mentee, fresh)) finalized += 1
+    } catch (error) {
+      console.error(`Could not finalize overdue attempt ${attempt.id}:`, error.message)
+    }
+  }
+  return finalized
+}
+
+/** Window in which several signals from one action (blur + hidden + full-screen exit) count as a single strike. */
+export const STRIKE_COOLDOWN_MS = 5000
+
+/** Whether an event counts as a strike for this assessment's lockdown rules. */
+export function isStrikeEvent(assessment, eventType) {
+  const cameraEvent = ['face_missing', 'multiple_faces', 'camera_stopped'].includes(eventType)
+  if (cameraEvent) return Boolean(assessment.require_camera)
+  if (!['visibility_hidden', 'fullscreen_exited'].includes(eventType)) return false
+  return assessment.security_mode === 'strict_web' || Boolean(assessment.require_camera)
+}
+
+/**
+ * Count a strike against the attempt (server-side, with a cooldown) and auto-submit it when the limit is reached.
+ * Returns `{ counted, violations, maxViolations, terminated, finalized }`.
+ */
+export function registerStrike(db, { attempt, assessment, mentee, eventType, now = new Date().toISOString() }) {
+  const maxViolations = assessment.max_violations || 3
+  const fresh = db.prepare('SELECT violation_count, last_violation_at FROM assessment_attempts WHERE id = ?').get(attempt.id)
+  const lastMs = fresh.last_violation_at ? Date.parse(fresh.last_violation_at) : 0
+  if (lastMs && Date.parse(now) - lastMs < STRIKE_COOLDOWN_MS) {
+    return { counted: false, violations: fresh.violation_count, maxViolations, terminated: false }
+  }
+  const violations = fresh.violation_count + 1
+  db.prepare('UPDATE assessment_attempts SET violation_count = ?, last_violation_at = ? WHERE id = ?').run(violations, now, attempt.id)
+  recordSecurityEvent(db, {
+    attempt,
+    assessment,
+    mentee,
+    eventType: 'violation_strike',
+    detail: `Strike ${violations} of ${maxViolations} (${eventType.replaceAll('_', ' ')}).`,
+    now,
+  })
+  if (violations < maxViolations) {
+    return { counted: true, violations, maxViolations, terminated: false }
+  }
+  const finalized = finalizeAttemptRecord(db, {
+    assessment,
+    mentee,
+    submittedAnswers: parseJsonObject(attempt.draft_answers_json),
+    existingAttempt: attempt,
+    status: 'terminated_focus_lost',
+    terminationReason: 'violation_limit',
+    submittedAt: now,
+    allowPartial: true,
+  })
+  db.prepare(`UPDATE flags SET signal = ?, level = 'Needs review' WHERE attempt_id = ?`)
+    .run(`Attempt auto-submitted after ${violations} integrity strikes`, attempt.id)
+  return { counted: true, violations, maxViolations, terminated: true, finalized }
+}
+
+function correctAnswerText(question) {
+  if (question.type === 'mcq' || question.type === 'true_false') return question.correctAnswer || null
+  if (question.type === 'multi_select') return (question.correctAnswers || []).join(', ') || null
+  if (question.type === 'short_answer') return (question.acceptedAnswers || []).join(' / ') || null
+  return null
+}
+
+/**
+ * Per-question results for a learner: their answer, points, and whether it was right.
+ * Correct answers are revealed only when `revealAnswers` is set (no attempts left), so the key cannot leak
+ * into a retake. Returns null while results are hidden by the feedback policy.
+ */
+export function buildAttemptReview(db, assessment, attemptId, { showResults, revealAnswers }) {
+  if (!showResults || !attemptId) return null
+  const answerRow = db.prepare('SELECT items_json FROM answers WHERE attempt_id = ? ORDER BY submitted_at DESC LIMIT 1').get(attemptId)
+  let items
+  try {
+    items = JSON.parse(answerRow?.items_json || '[]')
+  } catch {
+    items = []
+  }
+  const questionStmt = db.prepare('SELECT * FROM questions WHERE id = ?')
+  return items.map((item) => {
+    const earned = Number(item.earnedPoints) || 0
+    const max = Number(item.maxPoints) || 0
+    const status = item.needsReview
+      ? 'pending'
+      : earned >= max && max > 0
+        ? 'correct'
+        : earned > 0
+          ? 'partial'
+          : 'incorrect'
+    const row = revealAnswers ? questionStmt.get(item.questionId) : null
+    return {
+      questionId: item.questionId,
+      type: item.type,
+      prompt: item.prompt,
+      yourAnswer: item.summaryText || '(No answer)',
+      earnedPoints: earned,
+      maxPoints: max,
+      status,
+      correctAnswer: row && status !== 'correct' ? correctAnswerText(questionFromRow(row)) : null,
+    }
+  })
 }

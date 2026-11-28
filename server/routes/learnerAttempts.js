@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto'
+import bcrypt from 'bcryptjs'
+import rateLimit from 'express-rate-limit'
 import { questionFromRow } from '../db.js'
 import { requireAuth, verifyCsrf } from '../middleware/auth.js'
 import { verifySebRequest } from '../lib/seb.js'
 import {
   EXPIRY_GRACE_MS,
+  buildAttemptReview,
   checkAttemptSession,
   expireOverdueAttemptIfNeeded,
   finalizeAttemptRecord,
@@ -13,6 +16,7 @@ import {
   isSequential,
   mergeDraftAnswers,
   parseJsonObject,
+  recordSecurityEvent,
   resultsAreVisible,
   sessionFingerprint,
   shuffleList,
@@ -26,6 +30,35 @@ function serializeActiveAttempt(row) {
     lastSavedAt: row.last_saved_at || null,
     draftAnswers: parseJsonObject(row.draft_answers_json),
     furthestPosition: row.furthest_position || 0,
+    violations: row.violation_count || 0,
+  }
+}
+
+/** Results the learner may see right after an attempt ends, honouring the feedback policy. */
+function learnerResult(db, assessment, menteeId, finalizedAttempt, extra = {}) {
+  const showResults = resultsAreVisible(assessment)
+  const allowance = getAttemptAllowance(db, assessment, menteeId)
+  const attemptCount = db.prepare(`
+    SELECT COUNT(*) AS count FROM assessment_attempts WHERE assessment_id = ? AND mentee_id = ?
+  `).get(assessment.id, menteeId).count
+  return {
+    id: finalizedAttempt.id,
+    status: finalizedAttempt.status,
+    terminationReason: finalizedAttempt.terminationReason || null,
+    score: showResults ? finalizedAttempt.score : null,
+    earnedPoints: showResults ? finalizedAttempt.earnedPoints : null,
+    maxPoints: showResults ? finalizedAttempt.maxPoints : null,
+    resultsVisible: showResults,
+    gradingStatus: finalizedAttempt.gradingStatus,
+    needsManualGrading: finalizedAttempt.needsManualGrading,
+    submittedAt: finalizedAttempt.submittedAt,
+    attemptCount,
+    maxAttempts: allowance.allowedAttempts,
+    review: buildAttemptReview(db, assessment, finalizedAttempt.id, {
+      showResults,
+      revealAnswers: showResults && attemptCount >= allowance.allowedAttempts,
+    }),
+    ...extra,
   }
 }
 
@@ -35,6 +68,17 @@ function questionCountFor(db, assessmentId) {
 
 /** Register learner attempt start, autosave draft persistence, and final submission routes. */
 export function registerLearnerAttemptRoutes(router, { db, checkLearnerAccess }) {
+  // Wrong start/exit passwords are throttled per signed-in user so they cannot be guessed.
+  const passwordLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 10,
+    skipSuccessfulRequests: true,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    keyGenerator: (req) => `exam-pw:${req.session?.user?.id || 'anon'}`,
+    message: { error: 'Too many incorrect passwords. Wait 15 minutes, or ask your mentor for help.' },
+  })
+
   /** Load and authorize the attempt, assessment, and mentee behind an attempt-scoped learner request. */
   function loadAttemptContext(req, attemptId, menteeId) {
     const attempt = db.prepare('SELECT * FROM assessment_attempts WHERE id = ?').get(attemptId)
@@ -42,19 +86,31 @@ export function registerLearnerAttemptRoutes(router, { db, checkLearnerAccess })
     const assessment = db.prepare('SELECT * FROM assessments WHERE id = ?').get(attempt.assessment_id)
     const mentee = db.prepare('SELECT * FROM mentees WHERE id = ?').get(menteeId)
     if (!assessment || !mentee) return { statusCode: 404, error: 'Assessment not found.' }
-    const access = checkLearnerAccess(req, mentee)
-    if (!access.ok) return { statusCode: access.statusCode, error: access.error }
+    const access = checkLearnerAccess(req, mentee, { write: true })
+    if (!access.ok) return { statusCode: access.statusCode, error: access.error, emailVerificationRequired: access.emailVerificationRequired }
     const sebCheck = verifySebRequest(req, assessment)
     if (!sebCheck.ok) return { statusCode: 403, error: sebCheck.error, sebRequired: true }
     return { attempt, assessment, mentee }
   }
 
   function sendError(res, outcome) {
-    res.status(outcome.statusCode).json({ error: outcome.error, ...(outcome.sebRequired ? { sebRequired: true } : {}) })
+    res.status(outcome.statusCode).json({
+      error: outcome.error,
+      ...(outcome.sebRequired ? { sebRequired: true } : {}),
+      ...(outcome.emailVerificationRequired ? { emailVerificationRequired: true } : {}),
+      ...(outcome.startPasswordRequired ? { startPasswordRequired: true } : {}),
+      ...(outcome.field ? { field: outcome.field } : {}),
+    })
   }
 
-  router.post('/learner/assessments/:id/start', requireAuth, verifyCsrf, (req, res) => {
+  router.post('/learner/assessments/:id/start', requireAuth, verifyCsrf, passwordLimiter, (req, res) => {
     const menteeId = typeof req.body?.menteeId === 'string' ? req.body.menteeId : ''
+    const suppliedStartPassword = typeof req.body?.startPassword === 'string' ? req.body.startPassword.trim() : ''
+    const passwordRow = db.prepare('SELECT start_password_hash FROM assessments WHERE id = ?').get(req.params.id)
+    // Compare outside the write transaction so hashing never holds the database lock.
+    const startPasswordOk = !passwordRow?.start_password_hash
+      || (suppliedStartPassword.length > 0 && suppliedStartPassword.length <= 64
+        && bcrypt.compareSync(suppliedStartPassword, passwordRow.start_password_hash))
     const startTx = db.transaction(() => {
       const assessment = db.prepare('SELECT * FROM assessments WHERE id = ?').get(req.params.id)
       if (!assessment) return { statusCode: 404, error: 'Assessment not found.' }
@@ -66,8 +122,8 @@ export function registerLearnerAttemptRoutes(router, { db, checkLearnerAccess })
       if (!assignment || !mentee || (mentee.organisation_id || 'ORG-DEFAULT') !== (assessment.organisation_id || 'ORG-DEFAULT')) {
         return { statusCode: 403, error: 'This assessment is not assigned to the mentee.' }
       }
-      const access = checkLearnerAccess(req, mentee)
-      if (!access.ok) return { statusCode: access.statusCode, error: access.error }
+      const access = checkLearnerAccess(req, mentee, { write: true })
+      if (!access.ok) return { statusCode: access.statusCode, error: access.error, emailVerificationRequired: access.emailVerificationRequired }
       const sebCheck = verifySebRequest(req, assessment)
       if (!sebCheck.ok) return { statusCode: 403, error: sebCheck.error, sebRequired: true }
 
@@ -103,6 +159,11 @@ export function registerLearnerAttemptRoutes(router, { db, checkLearnerAccess })
 
       if (availability === 'closed') {
         return { statusCode: 403, error: 'The availability window for this assessment has closed.' }
+      }
+      if (!startPasswordOk) {
+        return suppliedStartPassword
+          ? { statusCode: 403, error: 'That start password is incorrect.', startPasswordRequired: true, field: 'startPassword' }
+          : { statusCode: 403, error: 'Enter the start password from your mentor to begin.', startPasswordRequired: true, field: 'startPassword' }
       }
 
       const usedCount = db.prepare(`
@@ -197,16 +258,11 @@ export function registerLearnerAttemptRoutes(router, { db, checkLearnerAccess })
       const { attempt, assessment, mentee } = context
       const expired = expireOverdueAttemptIfNeeded(db, assessment, mentee, attempt)
       if (expired) {
-        const showResults = resultsAreVisible(assessment)
         return {
           statusCode: 409,
           error: 'Time expired. Your last saved responses were automatically submitted.',
           expired: true,
-          attempt: {
-            ...expired.attempt,
-            score: showResults ? expired.attempt.score : null,
-            resultsVisible: showResults,
-          },
+          attempt: learnerResult(db, assessment, menteeId, expired.attempt),
         }
       }
       if (attempt.status !== 'in_progress') {
@@ -285,23 +341,59 @@ export function registerLearnerAttemptRoutes(router, { db, checkLearnerAccess })
       sendError(res, outcome)
       return
     }
-    const { assessment } = outcome
-    const showResults = resultsAreVisible(assessment)
-    const allowance = getAttemptAllowance(db, assessment, menteeId)
-    res.status(201).json({
-      attempt: {
-        id: outcome.attempt.id,
-        status: outcome.attempt.status,
-        score: showResults ? outcome.attempt.score : null,
-        earnedPoints: showResults ? outcome.attempt.earnedPoints : null,
-        maxPoints: showResults ? outcome.attempt.maxPoints : null,
-        resultsVisible: showResults,
-        gradingStatus: outcome.attempt.gradingStatus,
-        needsManualGrading: outcome.attempt.needsManualGrading,
-        submittedAt: outcome.attempt.submittedAt,
-        attemptCount: outcome.attemptCount,
-        maxAttempts: allowance.allowedAttempts,
-      },
+    res.status(201).json({ attempt: learnerResult(db, outcome.assessment, menteeId, outcome.attempt) })
+  })
+
+  /** Leave a locked-down exam early. Requires the mentor's exit password; saved answers are submitted. */
+  router.post('/learner/attempts/:attemptId/exit', requireAuth, verifyCsrf, passwordLimiter, (req, res) => {
+    const menteeId = typeof req.body?.menteeId === 'string' ? req.body.menteeId : ''
+    const exitPassword = typeof req.body?.exitPassword === 'string' ? req.body.exitPassword.trim() : ''
+    const incoming = req.body?.answers && typeof req.body.answers === 'object' && !Array.isArray(req.body.answers) ? req.body.answers : {}
+    if (!exitPassword) {
+      res.status(400).json({ error: 'Enter the exit password from your mentor.', field: 'exitPassword' })
+      return
+    }
+    const preview = loadAttemptContext(req, req.params.attemptId, menteeId)
+    if (preview.error) {
+      sendError(res, preview)
+      return
+    }
+    if (!preview.assessment.exit_password_hash) {
+      res.status(400).json({ error: 'This assessment has no exit password. Use Submit to finish.' })
+      return
+    }
+    if (exitPassword.length > 64 || !bcrypt.compareSync(exitPassword, preview.assessment.exit_password_hash)) {
+      res.status(403).json({ error: 'That exit password is incorrect.', field: 'exitPassword' })
+      return
+    }
+    const exitTx = db.transaction(() => {
+      const context = loadAttemptContext(req, req.params.attemptId, menteeId)
+      if (context.error) return context
+      const { attempt, assessment, mentee } = context
+      if (attempt.status !== 'in_progress') return { statusCode: 409, error: 'This attempt has already been submitted.' }
+      const overdue = attempt.expires_at && Date.now() > Date.parse(attempt.expires_at) + EXPIRY_GRACE_MS
+      const answers = overdue
+        ? parseJsonObject(attempt.draft_answers_json)
+        : mergeDraftAnswers(db, { assessment, attempt, incoming }).answers
+      const now = new Date().toISOString()
+      recordSecurityEvent(db, { attempt, assessment, mentee, eventType: 'proctor_exit', detail: 'Learner left the exam using the exit password.', now })
+      const finalized = finalizeAttemptRecord(db, {
+        assessment,
+        mentee,
+        submittedAnswers: answers,
+        existingAttempt: attempt,
+        status: 'submitted',
+        terminationReason: 'proctor_exit',
+        submittedAt: now,
+        allowPartial: true,
+      })
+      return { statusCode: 201, attempt: finalized.attempt, assessment }
     })
+    const outcome = exitTx.immediate()
+    if (outcome.error) {
+      sendError(res, outcome)
+      return
+    }
+    res.status(201).json({ attempt: learnerResult(db, outcome.assessment, menteeId, outcome.attempt) })
   })
 }

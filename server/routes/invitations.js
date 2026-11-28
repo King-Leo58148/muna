@@ -9,11 +9,12 @@ import {
   validateInvitationCreate,
   validateInviteAccept,
 } from '../lib/validation.js'
-import { findInvitationByToken, rejectUnusableInvitation } from '../lib/workspaceHelpers.js'
+import { createVerificationTokenForUser, findInvitationByToken, rejectUnusableInvitation } from '../lib/workspaceHelpers.js'
+import { deliverVerificationEmail } from '../lib/verificationEmail.js'
 import { createMemberHandlers } from './members.js'
 
 /** Register public invitation preview and acceptance routes. */
-export function registerPublicInvitationRoutes(router, { db, inviteLimiter }) {
+export function registerPublicInvitationRoutes(router, { db, inviteLimiter, production = false, onVerificationEmail }) {
   router.get('/invitations/:token', inviteLimiter, (req, res) => {
     const invitation = findInvitationByToken(db, req.params.token)
     if (rejectUnusableInvitation(res, invitation)) return
@@ -34,41 +35,66 @@ export function registerPublicInvitationRoutes(router, { db, inviteLimiter }) {
 
   router.post('/invitations/:token/accept', inviteLimiter, verifyCsrf, async (req, res, next) => {
     try {
-      const validationError = validateInviteAccept(req.body)
-      if (validationError) {
-        res.status(400).json({ error: validationError })
-        return
+      // A signed-in user (for example after OAuth sign-in) can accept with their current session.
+      const useSession = req.body?.useSession === true
+      let sessionUserRow = null
+      if (useSession) {
+        sessionUserRow = req.session?.user?.id
+          ? db.prepare('SELECT * FROM users WHERE id = ?').get(req.session.user.id)
+          : null
+        if (!sessionUserRow) {
+          res.status(401).json({ error: 'Sign in before accepting this invitation with your account.' })
+          return
+        }
+      } else {
+        const validationError = validateInviteAccept(req.body)
+        if (validationError) {
+          res.status(400).json(validationError)
+          return
+        }
       }
 
       const invitation = findInvitationByToken(db, req.params.token)
       if (rejectUnusableInvitation(res, invitation)) return
 
-      const name = req.body.name.trim()
-      const email = req.body.email.trim().toLowerCase()
-      const password = req.body.password
+      const name = sessionUserRow ? sessionUserRow.name : req.body.name.trim()
+      const email = sessionUserRow ? sessionUserRow.email.toLowerCase() : req.body.email.trim().toLowerCase()
+      const password = sessionUserRow ? '' : req.body.password
 
       if (invitation.type === 'email' && invitation.email && invitation.email.toLowerCase() !== email) {
         res.status(403).json({
           error: 'This invitation was issued for a different email address.',
           state: 'EmailMismatch',
+          field: 'email',
         })
         return
       }
 
-      const existingUser = db.prepare('SELECT * FROM users WHERE lower(email) = ?').get(email)
-      if (existingUser && existingUser.password_hash) {
+      const existingUser = sessionUserRow || db.prepare('SELECT * FROM users WHERE lower(email) = ?').get(email)
+      if (existingUser && !sessionUserRow) {
+        if (!existingUser.password_hash) {
+          // Never let an invitation set a password on an existing account (for example one that signs in
+          // with Google or GitHub); the owner must sign in and accept with their session instead.
+          res.status(409).json({
+            error: 'An account with this email already exists and uses single sign-on. Sign in first, then accept this invitation.',
+            state: 'SignInRequired',
+          })
+          return
+        }
         const matches = await bcrypt.compare(password, existingUser.password_hash)
         if (!matches) {
           res.status(401).json({
             error: 'An account with this email already exists. Enter that account password to accept this invitation.',
+            field: 'password',
           })
           return
         }
       }
 
-      const newPasswordHash = (!existingUser || !existingUser.password_hash)
-        ? await bcrypt.hash(password, 10)
-        : null
+      const newPasswordHash = existingUser ? null : await bcrypt.hash(password, 10)
+      // A personal email invitation proves the recipient controls the address; a shareable code does not,
+      // so accounts created from a code must verify their email before they can open assessments.
+      const proofOfEmail = invitation.type === 'email'
 
       const acceptTx = db.transaction(() => {
         const freshInvite = findInvitationByToken(db, req.params.token)
@@ -84,15 +110,17 @@ export function registerPublicInvitationRoutes(router, { db, inviteLimiter }) {
 
         const now = new Date().toISOString()
         let user = db.prepare('SELECT * FROM users WHERE lower(email) = ?').get(email)
+        let verificationToken = null
         if (!user) {
           const userId = `U-${randomUUID().slice(0, 8).toUpperCase()}`
           db.prepare(`
             INSERT INTO users (id, email, name, password_hash, email_verified_at, created_at)
             VALUES (?, ?, ?, ?, ?, ?)
-          `).run(userId, email, name, newPasswordHash, now, now)
+          `).run(userId, email, name, newPasswordHash, proofOfEmail ? now : null, now)
           user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId)
-        } else if (!user.password_hash && newPasswordHash) {
-          db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(newPasswordHash, user.id)
+          if (!proofOfEmail) verificationToken = createVerificationTokenForUser(db, userId)
+        } else if (!user.email_verified_at && proofOfEmail) {
+          db.prepare('UPDATE users SET email_verified_at = ? WHERE id = ?').run(now, user.id)
         }
 
         const existingMembership = db.prepare(`
@@ -165,6 +193,9 @@ export function registerPublicInvitationRoutes(router, { db, inviteLimiter }) {
             slug: freshInvite.organisation_slug,
           },
           menteeId,
+          verificationToken,
+          user: { id: user.id, email: user.email, name: user.name },
+          emailVerified: Boolean(db.prepare('SELECT email_verified_at FROM users WHERE id = ?').get(user.id).email_verified_at),
         }
       })
 
@@ -173,7 +204,17 @@ export function registerPublicInvitationRoutes(router, { db, inviteLimiter }) {
         res.status(result.errorStatus).json({ error: result.error, state: result.state })
         return
       }
-      res.status(result.alreadyMember ? 200 : 201).json(result)
+      const { verificationToken, user: acceptedUser, ...body } = result
+      if (verificationToken) {
+        const emailSent = await deliverVerificationEmail(
+          { onVerificationEmail, production },
+          { email: acceptedUser.email, name: acceptedUser.name, token: verificationToken },
+        )
+        body.emailVerificationRequired = true
+        body.emailSent = emailSent
+        if (!production) body.verificationToken = verificationToken
+      }
+      res.status(result.alreadyMember ? 200 : 201).json(body)
     } catch (error) {
       next(error)
     }

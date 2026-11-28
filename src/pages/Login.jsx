@@ -2,12 +2,29 @@ import { useState } from 'react'
 import Button from '../components/ui/Button'
 import Input from '../components/ui/Input'
 import Brand from '../components/ui/Brand'
+import SsoButtons from '../components/ui/SsoButtons'
 import apiRequest, { cacheCsrfToken, requestCsrfToken } from '../dashboard/services/adminApi'
 
+/** Only same-site paths are accepted as a post-login destination. */
+function readReturnTo() {
+  const value = new URLSearchParams(window.location.search).get('returnTo') || ''
+  return /^\/(?![/\\])[^\s\\]*$/.test(value) ? value : ''
+}
+
+function readOAuthError() {
+  const message = new URLSearchParams(window.location.hash.slice(1)).get('oauth_error') || ''
+  if (message) window.history.replaceState(null, '', window.location.pathname + window.location.search)
+  return message
+}
+
 export default function Login() {
+  const [returnTo] = useState(readReturnTo)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [notice, setNotice] = useState('')
+  const [initialOAuthError] = useState(readOAuthError)
+  const [notice, setNotice] = useState(initialOAuthError)
+  const [noticeIsError, setNoticeIsError] = useState(Boolean(initialOAuthError))
+  const [fieldErrors, setFieldErrors] = useState({})
   const [unverifiedUser, setUnverifiedUser] = useState(false)
   const [devVerifyToken, setDevVerifyToken] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -16,6 +33,8 @@ export default function Login() {
   const handleSubmit = async (event) => {
     event.preventDefault()
     setNotice('')
+    setNoticeIsError(false)
+    setFieldErrors({})
     setUnverifiedUser(false)
     setDevVerifyToken('')
     setSubmitting(true)
@@ -32,6 +51,10 @@ export default function Login() {
         setNotice('Verify your email address before opening your workspace.')
         return
       }
+      if (returnTo) {
+        window.location.assign(returnTo)
+        return
+      }
       const org = data.organisation || data.organisations?.[0]
       if (org && ['Owner', 'Admin', 'Mentor'].includes(org.role)) {
         window.location.assign(`/o/${encodeURIComponent(org.slug)}`)
@@ -44,6 +67,8 @@ export default function Login() {
       window.location.assign('/#/learner')
     } catch (error) {
       setNotice(error.message)
+      setNoticeIsError(true)
+      if (error.field) setFieldErrors({ [error.field]: error.message })
     } finally {
       setSubmitting(false)
     }
@@ -58,8 +83,10 @@ export default function Login() {
         setDevVerifyToken(data.verificationToken)
       }
       setNotice('Verification email re-issued. Check your inbox or click verify below.')
+      setNoticeIsError(false)
     } catch (error) {
       setNotice(error.message)
+      setNoticeIsError(true)
     } finally {
       setResending(false)
     }
@@ -92,6 +119,8 @@ export default function Login() {
           <h2>Log in to Muna</h2>
           <p className="auth-description">Enter your details to access your organisation workspace.</p>
 
+          <SsoButtons returnTo={returnTo} divider="or log in with email" />
+
           <form className="auth-form" onSubmit={handleSubmit}>
             <Input
               id="login-email"
@@ -101,7 +130,8 @@ export default function Login() {
               autoComplete="email"
               placeholder="you@example.com"
               value={email}
-              onChange={(event) => setEmail(event.target.value)}
+              onChange={(event) => { setEmail(event.target.value); setFieldErrors({}) }}
+              error={fieldErrors.email}
               required
             />
             <Input
@@ -112,10 +142,13 @@ export default function Login() {
               autoComplete="current-password"
               placeholder="Enter your password"
               value={password}
-              onChange={(event) => setPassword(event.target.value)}
+              onChange={(event) => { setPassword(event.target.value); setFieldErrors({}) }}
+              error={fieldErrors.password}
               required
             />
-            {notice && <p className="auth-notice" role="status">{notice}</p>}
+            {notice && !Object.keys(fieldErrors).length && (
+              <p className={`auth-notice${noticeIsError ? ' auth-notice-error' : ''}`} role={noticeIsError ? 'alert' : 'status'}>{notice}</p>
+            )}
             {unverifiedUser && (
               <div style={{ display: 'grid', gap: '8px' }}>
                 <Button className="auth-submit" type="button" variant="secondary" disabled={resending} onClick={handleResend}>

@@ -1,13 +1,14 @@
 import { securityEventFromRow } from '../db.js'
 import { requireAuth, verifyCsrf } from '../middleware/auth.js'
 import { buildSebConfigPlist, verifySebRequest } from '../lib/seb.js'
-import { SECURITY_EVENT_TYPES, parseOptionalIsoDate } from '../lib/validation.js'
+import { SECURITY_EVENT_TYPES, SERVER_ONLY_EVENTS, parseOptionalIsoDate } from '../lib/validation.js'
 import {
+  buildAttemptReview,
   checkAttemptSession,
-  finalizeAttemptRecord,
   getAttemptAllowance,
-  parseJsonObject,
+  isStrikeEvent,
   recordSecurityEvent,
+  registerStrike,
   resultsAreVisible,
 } from '../lib/assessmentDelivery.js'
 
@@ -23,7 +24,7 @@ export function registerLearnerSecurityRoutes(router, { db, checkLearnerAccess }
     }
     const access = checkLearnerAccess(req, mentee)
     if (!access.ok) {
-      res.status(access.statusCode).json({ error: access.error })
+      res.status(access.statusCode).json({ error: access.error, ...(access.emailVerificationRequired ? { emailVerificationRequired: true } : {}) })
       return
     }
     const check = verifySebRequest(req, assessment)
@@ -50,7 +51,7 @@ export function registerLearnerSecurityRoutes(router, { db, checkLearnerAccess }
     }
     const access = checkLearnerAccess(req, mentee)
     if (!access.ok) {
-      res.status(access.statusCode).json({ error: access.error })
+      res.status(access.statusCode).json({ error: access.error, ...(access.emailVerificationRequired ? { emailVerificationRequired: true } : {}) })
       return
     }
     if (assessment.security_mode !== 'seb') {
@@ -76,8 +77,8 @@ export function registerLearnerSecurityRoutes(router, { db, checkLearnerAccess }
     const eventType = req.body?.eventType
     const detail = typeof req.body?.detail === 'string' ? req.body.detail.trim().slice(0, 500) : ''
     const clientTimestamp = parseOptionalIsoDate(req.body?.clientTimestamp)
-    if (!SECURITY_EVENT_TYPES.includes(eventType) || eventType === 'session_mismatch') {
-      // session_mismatch is detected by the server only; clients cannot report it.
+    if (!SECURITY_EVENT_TYPES.includes(eventType) || SERVER_ONLY_EVENTS.includes(eventType)) {
+      // Session mismatches, strikes and proctor exits are recorded by the server only.
       res.status(400).json({ error: 'Unsupported security event type.' })
       return
     }
@@ -96,9 +97,9 @@ export function registerLearnerSecurityRoutes(router, { db, checkLearnerAccess }
       if (!assessment || !mentee) {
         return { statusCode: 404, error: 'Assessment not found.' }
       }
-      const access = checkLearnerAccess(req, mentee)
+      const access = checkLearnerAccess(req, mentee, { write: true })
       if (!access.ok) {
-        return { statusCode: access.statusCode, error: access.error }
+        return { statusCode: access.statusCode, error: access.error, emailVerificationRequired: access.emailVerificationRequired }
       }
       if (attempt.status !== 'in_progress') {
         return {
@@ -112,19 +113,11 @@ export function registerLearnerSecurityRoutes(router, { db, checkLearnerAccess }
       const now = new Date().toISOString()
       checkAttemptSession(db, req, { attempt, assessment, mentee })
       const eventRow = recordSecurityEvent(db, { attempt, assessment, mentee, eventType, detail, clientTimestamp, now })
-      const isStrictTermination = assessment.security_mode === 'strict_web' && eventType === 'visibility_hidden'
+      const strike = isStrikeEvent(assessment, eventType)
+        ? registerStrike(db, { attempt, assessment, mentee, eventType, now })
+        : null
 
-      if (isStrictTermination) {
-        const finalized = finalizeAttemptRecord(db, {
-          assessment,
-          mentee,
-          submittedAnswers: parseJsonObject(attempt.draft_answers_json),
-          existingAttempt: attempt,
-          status: 'terminated_focus_lost',
-          terminationReason: 'focus_lost',
-          submittedAt: now,
-          allowPartial: true,
-        })
+      if (strike?.terminated) {
         const attemptCount = db.prepare(`
           SELECT COUNT(*) AS count FROM assessment_attempts
           WHERE assessment_id = ? AND mentee_id = ?
@@ -135,16 +128,19 @@ export function registerLearnerSecurityRoutes(router, { db, checkLearnerAccess }
           statusCode: 200,
           recorded: Boolean(eventRow),
           terminated: true,
-          reason: 'focus_lost',
+          reason: 'violation_limit',
+          violations: strike.violations,
+          maxViolations: strike.maxViolations,
           event: eventRow ? securityEventFromRow(eventRow) : null,
           attempt: {
-            ...finalized.attempt,
-            score: showResults ? finalized.attempt.score : null,
-            earnedPoints: showResults ? finalized.attempt.earnedPoints : null,
-            maxPoints: showResults ? finalized.attempt.maxPoints : null,
+            ...strike.finalized.attempt,
+            score: showResults ? strike.finalized.attempt.score : null,
+            earnedPoints: showResults ? strike.finalized.attempt.earnedPoints : null,
+            maxPoints: showResults ? strike.finalized.attempt.maxPoints : null,
             resultsVisible: showResults,
             attemptCount,
             maxAttempts: allowance.allowedAttempts,
+            review: buildAttemptReview(db, assessment, strike.finalized.attempt.id, { showResults, revealAnswers: showResults && attemptCount >= allowance.allowedAttempts }),
           },
         }
       }
@@ -153,15 +149,22 @@ export function registerLearnerSecurityRoutes(router, { db, checkLearnerAccess }
         statusCode: eventRow ? 201 : 202,
         recorded: Boolean(eventRow),
         terminated: false,
+        strike: Boolean(strike?.counted),
+        violations: strike?.violations ?? db.prepare('SELECT violation_count FROM assessment_attempts WHERE id = ?').get(attempt.id).violation_count,
+        maxViolations: assessment.max_violations || 3,
         event: eventRow ? securityEventFromRow(eventRow) : null,
       }
     })
 
     const outcome = tx.immediate()
     if (outcome.error) {
-      res.status(outcome.statusCode).json({ error: outcome.error })
+      res.status(outcome.statusCode).json({
+        error: outcome.error,
+        ...(outcome.emailVerificationRequired ? { emailVerificationRequired: true } : {}),
+      })
       return
     }
-    res.status(outcome.statusCode).json(outcome)
+    const { statusCode, ...body } = outcome
+    res.status(statusCode).json(body)
   })
 }

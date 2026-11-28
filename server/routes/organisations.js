@@ -16,7 +16,7 @@ export function registerOrganisationRoutes(router, { db, requireVerifiedEmail })
   router.post('/organisations', requireAuth, requireVerifiedEmail, verifyCsrf, (req, res) => {
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : ''
     if (name.length < 2 || name.length > 120) {
-      res.status(400).json({ error: 'Organisation name must be between 2 and 120 characters.' })
+      res.status(400).json({ error: 'Organisation name must be between 2 and 120 characters.', field: 'organisationName' })
       return
     }
     const createdAt = new Date().toISOString()
