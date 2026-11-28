@@ -2,7 +2,32 @@ import Brand from './components/ui/Brand'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import LearnerBriefing from './learner/LearnerBriefing'
 import LearnerRunner from './learner/LearnerRunner'
+import { clearCsrfTokenCache, requestCsrfToken } from './dashboard/services/adminApi'
 import './dashboard/Dashboard.css'
+
+/** Policies under which clipboard and context-menu use is blocked rather than only logged. */
+const LOCKDOWN_MODES = ['strict_web', 'seb']
+
+/** Send a CSRF-protected learner write, refreshing the token once if the session rotated it. */
+async function learnerWrite(path, { method = 'POST', body, keepalive = false } = {}) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const { csrfToken } = await requestCsrfToken()
+    const response = await fetch(path, {
+      method,
+      credentials: 'same-origin',
+      keepalive,
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
+      body: JSON.stringify(body),
+    })
+    const payload = await response.json().catch(() => ({}))
+    if (response.status === 403 && attempt === 0 && /session token/i.test(payload.error || '')) {
+      clearCsrfTokenCache()
+      continue
+    }
+    return { response, payload }
+  }
+  return { response: { ok: false, status: 403 }, payload: { error: 'Your session expired. Refresh the page and try again.' } }
+}
 
 export default function LearnerAssessment({ initialMenteeId, initialAssessmentId }) {
   const [menteeId, setMenteeId] = useState(initialMenteeId)
@@ -10,6 +35,8 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
   const [selectedId, setSelectedId] = useState(initialAssessmentId)
   const [activeAttempt, setActiveAttempt] = useState(null)
   const [activeQuestions, setActiveQuestions] = useState([])
+  const [totalQuestions, setTotalQuestions] = useState(0)
+  const [advancing, setAdvancing] = useState(false)
   const [currentIndex, setCurrentIndex] = useState(0)
   const [answers, setAnswers] = useState({})
   const [saveState, setSaveState] = useState('idle')
@@ -59,15 +86,17 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
     if (target?.activeAttempt) {
       setActiveAttempt(target.activeAttempt)
       setActiveQuestions(target.questions || [])
+      setTotalQuestions(target.questionCount ?? (target.questions || []).length)
       setAnswers(target.activeAttempt.draftAnswers || {})
       setLastSavedAt(target.activeAttempt.lastSavedAt || null)
       setSaveState(target.activeAttempt.lastSavedAt ? 'saved' : 'idle')
-      setCurrentIndex(0)
+      setCurrentIndex(target.navigationMode === 'sequential' ? target.activeAttempt.furthestPosition || 0 : 0)
       setNowMs(Date.now())
       autoSubmittedRef.current = false
     } else {
       setActiveAttempt(null)
       setActiveQuestions([])
+      setTotalQuestions(0)
       setAnswers({})
       setLastSavedAt(null)
       setSaveState('idle')
@@ -114,27 +143,33 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
     return () => { active = false }
   }, [initialMenteeId, initialAssessmentId, loadAssessments])
 
-  const persistDraft = useCallback(async (attemptId, nextAnswers) => {
-    if (!attemptId) return
+  const persistDraft = useCallback(async (attemptId, nextAnswers, position) => {
+    if (!attemptId) return null
     setSaveState('saving')
     try {
-      const response = await fetch(`/api/learner/attempts/${encodeURIComponent(attemptId)}/responses`, {
+      const { response, payload } = await learnerWrite(`/api/learner/attempts/${encodeURIComponent(attemptId)}/responses`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ menteeId, answers: nextAnswers }),
+        body: { menteeId, answers: nextAnswers, ...(position !== undefined ? { position } : {}) },
       })
-      const payload = await response.json()
       if (response.status === 409 && payload.expired) {
         setResult(payload.attempt)
         setActiveAttempt(null)
         await loadAssessments(menteeId, selectedId)
-        return
+        return null
       }
-      if (!response.ok) throw new Error(payload.error || 'Autosave failed.')
-      setLastSavedAt(payload.lastSavedAt)
-      setSaveState('saved')
+      if (payload.lastSavedAt) {
+        setLastSavedAt(payload.lastSavedAt)
+        setSaveState('saved')
+      }
+      if (Array.isArray(payload.questions)) setActiveQuestions(payload.questions)
+      if (!response.ok) {
+        if (response.status !== 422) setSaveState('error')
+        return payload
+      }
+      return payload
     } catch {
       setSaveState('error')
+      return null
     }
   }, [menteeId, selectedId, loadAssessments])
 
@@ -151,17 +186,14 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
     setError('')
     setSubmitting(true)
     try {
-      const response = await fetch(`/api/learner/assessments/${encodeURIComponent(selected.id)}/attempts`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const { response, payload } = await learnerWrite(`/api/learner/assessments/${encodeURIComponent(selected.id)}/attempts`, {
+        body: {
           menteeId,
           attemptId: activeAttempt.id,
           answers: answersRef.current,
           autoExpired,
-        }),
+        },
       })
-      const payload = await response.json()
       if (!response.ok) throw new Error(payload.error || 'Could not submit answers.')
       setResult(payload.attempt)
       setActiveAttempt(null)
@@ -194,18 +226,15 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
   const recordSecurityEvent = useCallback(async (attemptId, eventType, detail = '') => {
     if (!attemptId) return
     try {
-      const response = await fetch(`/api/learner/attempts/${encodeURIComponent(attemptId)}/security-events`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+      const { response, payload } = await learnerWrite(`/api/learner/attempts/${encodeURIComponent(attemptId)}/security-events`, {
         keepalive: true,
-        body: JSON.stringify({
+        body: {
           menteeId,
           eventType,
           detail,
           clientTimestamp: new Date().toISOString(),
-        }),
+        },
       })
-      const payload = await response.json()
       if (response.ok && payload.terminated && payload.attempt) {
         setResult(payload.attempt)
         setActiveAttempt(null)
@@ -245,6 +274,65 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
     }
   }, [activeAttempt?.id, recordSecurityEvent])
 
+  const lockdown = LOCKDOWN_MODES.includes(selected?.securityMode)
+
+  useEffect(() => {
+    if (!activeAttempt?.id) return undefined
+    const attemptId = activeAttempt.id
+    const describe = (event) => {
+      const text = event.clipboardData?.getData?.('text') || ''
+      return text ? ` (${text.length} characters)` : ''
+    }
+    const onCopy = (event) => {
+      if (lockdown) event.preventDefault()
+      recordSecurityEvent(attemptId, 'clipboard_copy', `${event.type === 'cut' ? 'Cut' : 'Copy'} ${lockdown ? 'blocked' : 'used'}`)
+    }
+    const onPaste = (event) => {
+      if (lockdown) event.preventDefault()
+      recordSecurityEvent(attemptId, 'clipboard_paste', `Paste ${lockdown ? 'blocked' : 'used'}${describe(event)}`)
+    }
+    const onContextMenu = (event) => {
+      if (!lockdown) return
+      event.preventDefault()
+      recordSecurityEvent(attemptId, 'context_menu', 'Context menu blocked')
+    }
+    const onDrop = (event) => {
+      if (!lockdown || !event.dataTransfer?.types?.length) return
+      event.preventDefault()
+      recordSecurityEvent(attemptId, 'clipboard_paste', 'Drag-and-drop text blocked')
+    }
+    document.addEventListener('copy', onCopy)
+    document.addEventListener('cut', onCopy)
+    document.addEventListener('paste', onPaste)
+    document.addEventListener('contextmenu', onContextMenu)
+    document.addEventListener('drop', onDrop)
+
+    // Detect the same attempt open in a second tab of this browser.
+    let channel = null
+    let reported = false
+    const tabId = Math.random().toString(36).slice(2)
+    if (typeof BroadcastChannel !== 'undefined') {
+      channel = new BroadcastChannel(`muna-attempt-${attemptId}`)
+      channel.onmessage = (message) => {
+        if (message.data?.tabId === tabId) return
+        if (message.data?.type === 'hello') channel.postMessage({ type: 'present', tabId })
+        if (!reported) {
+          reported = true
+          recordSecurityEvent(attemptId, 'multiple_tabs', 'This attempt is open in more than one browser tab')
+        }
+      }
+      channel.postMessage({ type: 'hello', tabId })
+    }
+    return () => {
+      document.removeEventListener('copy', onCopy)
+      document.removeEventListener('cut', onCopy)
+      document.removeEventListener('paste', onPaste)
+      document.removeEventListener('contextmenu', onContextMenu)
+      document.removeEventListener('drop', onDrop)
+      channel?.close()
+    }
+  }, [activeAttempt?.id, lockdown, recordSecurityEvent])
+
   async function requestFullscreenMode() {
     if (!fullscreenSupported || document.fullscreenElement) return
     try {
@@ -264,19 +352,17 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
       requestFullscreenMode()
     }
     try {
-      const response = await fetch(`/api/learner/assessments/${encodeURIComponent(selected.id)}/start`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ menteeId }),
+      const { response, payload } = await learnerWrite(`/api/learner/assessments/${encodeURIComponent(selected.id)}/start`, {
+        body: { menteeId },
       })
-      const payload = await response.json()
       if (!response.ok) throw new Error(payload.error || 'Could not start the assessment.')
       setActiveAttempt(payload.attempt)
       setActiveQuestions(payload.questions)
+      setTotalQuestions(payload.totalQuestions ?? payload.questions.length)
       setAnswers(payload.attempt.draftAnswers || {})
       setLastSavedAt(payload.attempt.lastSavedAt || null)
       setSaveState(payload.attempt.lastSavedAt ? 'saved' : 'idle')
-      setCurrentIndex(0)
+      setCurrentIndex(selected.navigationMode === 'sequential' ? payload.attempt.furthestPosition || 0 : 0)
       setNowMs(Date.now())
       autoSubmittedRef.current = false
     } catch (startError) {
@@ -300,11 +386,19 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
     })
   }
 
-  function navigateToQuestion(nextIndex) {
-    if (activeAttempt?.id) {
-      persistDraft(activeAttempt.id, answersRef.current)
+  /** Sequential mode: lock in the current answer on the server and reveal the next question. */
+  async function advanceQuestion() {
+    if (!activeAttempt?.id) return
+    setError('')
+    setAdvancing(true)
+    const payload = await persistDraft(activeAttempt.id, answersRef.current, currentIndex + 1)
+    setAdvancing(false)
+    if (!payload) return
+    if (payload.error) {
+      setError(payload.error)
+      return
     }
-    setCurrentIndex(nextIndex)
+    if (Number.isInteger(payload.furthestPosition)) setCurrentIndex(payload.furthestPosition)
   }
 
   const displayedQuestions = useMemo(() => {
@@ -357,8 +451,10 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
             ) : (
               <LearnerRunner
                 selected={selected}
-                activeAttempt={activeAttempt}
                 activeQuestions={activeQuestions}
+                totalQuestions={totalQuestions || activeQuestions.length}
+                lockdown={lockdown}
+                advancing={advancing}
                 displayedQuestions={displayedQuestions}
                 currentIndex={currentIndex}
                 answers={answers}
@@ -372,7 +468,7 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
                 onSaveNow={() => persistDraft(activeAttempt.id, answers)}
                 onRequestFullscreen={requestFullscreenMode}
                 onToggleMultiSelect={toggleMultiSelect}
-                onNavigate={navigateToQuestion}
+                onAdvance={advanceQuestion}
                 onSubmit={() => submitAttempt({ autoExpired: false })}
               />
             )}

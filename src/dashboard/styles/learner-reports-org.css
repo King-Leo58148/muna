@@ -245,3 +245,22 @@
   font: inherit;
   font-size: 11px;
 }
+
+.runner-integrity-note {
+  margin: 0;
+  padding: 9px 12px;
+  border: 1px solid #e3defa;
+  border-radius: 9px;
+  background: #f6f4ff;
+  color: #4a3bb0;
+  font-size: 11px;
+}
+
+/* Lockdown policies: prompts and options cannot be highlighted for copying; answer fields stay editable. */
+.learner-runner-lockdown .learner-question legend,
+.learner-runner-lockdown .learner-question label,
+.learner-runner-lockdown .learner-question-instructions,
+.learner-runner-lockdown .learner-rubric {
+  user-select: none;
+  -webkit-user-select: none;
+}

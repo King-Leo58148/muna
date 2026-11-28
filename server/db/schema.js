@@ -1,3 +1,7 @@
+import { SECURITY_EVENT_TYPES } from '../lib/validation.js'
+
+export const SECURITY_EVENT_CHECK_LIST = SECURITY_EVENT_TYPES.map((type) => `'${type}'`).join(', ')
+
 /** Create the initial SQLite schema and indexes if they do not exist. */
 export function applySchema(db) {
   db.exec(`
@@ -119,6 +123,8 @@ export function applySchema(db) {
       question_order_json TEXT NOT NULL DEFAULT '[]',
       option_orders_json TEXT NOT NULL DEFAULT '{}',
       last_saved_at TEXT,
+      session_fingerprint TEXT,
+      furthest_position INTEGER NOT NULL DEFAULT 0,
       submitted_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS assessment_attempts_lookup_idx
@@ -128,14 +134,7 @@ export function applySchema(db) {
       attempt_id TEXT NOT NULL REFERENCES assessment_attempts(id) ON DELETE CASCADE,
       assessment_id TEXT NOT NULL REFERENCES assessments(id) ON DELETE CASCADE,
       mentee_id TEXT NOT NULL REFERENCES mentees(id) ON DELETE CASCADE,
-      event_type TEXT NOT NULL CHECK (event_type IN (
-        'fullscreen_entered',
-        'fullscreen_exited',
-        'visibility_hidden',
-        'visibility_visible',
-        'window_blur',
-        'window_focus'
-      )),
+      event_type TEXT NOT NULL CHECK (event_type IN (${SECURITY_EVENT_CHECK_LIST})),
       detail TEXT NOT NULL DEFAULT '',
       client_timestamp TEXT,
       server_timestamp TEXT NOT NULL

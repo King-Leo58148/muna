@@ -11,6 +11,8 @@ A mentor-led assessment platform with interactive question types and secure exam
 - **Question types**: multiple choice, multi-select, true/false, short answer, long-form theory, and freehand drawing (first-class, not just an upload).
 - **Attempt rules**: 3 attempts by default, configurable time limits, availability windows, randomisation, and server-enforced attempt counting.
 - **Secure mode**: layered standard web controls (focus-loss detection, autosave, server-side grading) plus an optional Safe Exam Browser (SEB) mode for high-stakes exams.
+- **Integrity enforcement on the server**: question content is only released inside a started attempt; every submission must belong to a started, timed attempt; sequential assessments reveal one question at a time and lock earlier answers; clients cannot fake an early time-out; all learner writes are CSRF-protected.
+- **Integrity signals for mentors**: paste attempts, duplicate tabs and use of an attempt from a second sign-in session are logged and flagged. Strict web and SEB modes also block copy, paste and right-click.
 
 ## Local development
 

@@ -79,8 +79,8 @@ test('Phase 0 Auth: mentor signup, email verification, multi-org switching, and 
     securityMode: 'strict_web',
   })).body.assessment
   await orgAClient.patch(`/api/assessments/${assessmentA.id}/status`).set('X-CSRF-Token', csrfA).send({ status: 'Published' })
-  const startA = await orgAClient.post(`/api/learner/assessments/${assessmentA.id}/start`).send({ menteeId: menteeA.id })
-  await orgAClient.post(`/api/learner/attempts/${startA.body.attempt.id}/security-events`).send({
+  const startA = await orgAClient.post(`/api/learner/assessments/${assessmentA.id}/start`).set('X-CSRF-Token', csrfA).send({ menteeId: menteeA.id })
+  await orgAClient.post(`/api/learner/attempts/${startA.body.attempt.id}/security-events`).set('X-CSRF-Token', csrfA).send({
     menteeId: menteeA.id,
     eventType: 'visibility_hidden',
   })

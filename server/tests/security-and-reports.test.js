@@ -35,8 +35,8 @@ test('secure web mode logs visibility events, surfaces integrity flags, and enfo
     requireFullscreen: true,
   })).body.assessment
   await client.patch(`/api/assessments/${stdAssessment.id}/status`).set('X-CSRF-Token', adminCsrf).send({ status: 'Published' })
-  const stdStart = await client.post(`/api/learner/assessments/${stdAssessment.id}/start`).send({ menteeId: mentee.id })
-  const stdEvent = await client.post(`/api/learner/attempts/${stdStart.body.attempt.id}/security-events`).send({
+  const stdStart = await client.post(`/api/learner/assessments/${stdAssessment.id}/start`).set('X-CSRF-Token', adminCsrf).send({ menteeId: mentee.id })
+  const stdEvent = await client.post(`/api/learner/attempts/${stdStart.body.attempt.id}/security-events`).set('X-CSRF-Token', adminCsrf).send({
     menteeId: mentee.id,
     eventType: 'visibility_hidden',
     detail: 'Switched tab briefly',
@@ -54,22 +54,22 @@ test('secure web mode logs visibility events, surfaces integrity flags, and enfo
   })).body.assessment
   await client.patch(`/api/assessments/${strictAssessment.id}/status`).set('X-CSRF-Token', adminCsrf).send({ status: 'Published' })
 
-  const strictStart = await client.post(`/api/learner/assessments/${strictAssessment.id}/start`).send({ menteeId: mentee.id })
+  const strictStart = await client.post(`/api/learner/assessments/${strictAssessment.id}/start`).set('X-CSRF-Token', adminCsrf).send({ menteeId: mentee.id })
   const strictAttemptId = strictStart.body.attempt.id
 
-  await client.put(`/api/learner/attempts/${strictAttemptId}/responses`).send({
+  await client.put(`/api/learner/attempts/${strictAttemptId}/responses`).set('X-CSRF-Token', adminCsrf).send({
     menteeId: mentee.id,
     answers: { [q1.id]: 'Data in transit' },
   })
 
-  const blurEvent = await client.post(`/api/learner/attempts/${strictAttemptId}/security-events`).send({
+  const blurEvent = await client.post(`/api/learner/attempts/${strictAttemptId}/security-events`).set('X-CSRF-Token', adminCsrf).send({
     menteeId: mentee.id,
     eventType: 'window_blur',
   })
   assert.equal(blurEvent.status, 201)
   assert.equal(blurEvent.body.terminated, false)
 
-  const hiddenEvent = await client.post(`/api/learner/attempts/${strictAttemptId}/security-events`).send({
+  const hiddenEvent = await client.post(`/api/learner/attempts/${strictAttemptId}/security-events`).set('X-CSRF-Token', adminCsrf).send({
     menteeId: mentee.id,
     eventType: 'visibility_hidden',
     detail: 'Tab switched',
@@ -80,7 +80,7 @@ test('secure web mode logs visibility events, surfaces integrity flags, and enfo
   assert.equal(hiddenEvent.body.attempt.status, 'terminated_focus_lost')
   assert.equal(hiddenEvent.body.attempt.score, '4 / 8')
 
-  const lateSubmit = await client.post(`/api/learner/assessments/${strictAssessment.id}/attempts`).send({
+  const lateSubmit = await client.post(`/api/learner/assessments/${strictAssessment.id}/attempts`).set('X-CSRF-Token', adminCsrf).send({
     menteeId: mentee.id,
     attemptId: strictAttemptId,
     answers: { [q1.id]: 'Data in transit', [q2.id]: 'Forbidden' },
@@ -134,13 +134,13 @@ test('assessment analytics, per-mentee history, formula-safe CSV export, and aud
   })).body.assessment
   await client.patch(`/api/assessments/${assessment.id}/status`).set('X-CSRF-Token', adminCsrf).send({ status: 'Published' })
 
-  const start = await client.post(`/api/learner/assessments/${assessment.id}/start`).send({ menteeId: mentee.id })
+  const start = await client.post(`/api/learner/assessments/${assessment.id}/start`).set('X-CSRF-Token', adminCsrf).send({ menteeId: mentee.id })
   const attemptId = start.body.attempt.id
-  await client.post(`/api/learner/attempts/${attemptId}/security-events`).send({
+  await client.post(`/api/learner/attempts/${attemptId}/security-events`).set('X-CSRF-Token', adminCsrf).send({
     menteeId: mentee.id,
     eventType: 'visibility_hidden',
   })
-  await client.post(`/api/learner/assessments/${assessment.id}/attempts`).send({
+  await client.post(`/api/learner/assessments/${assessment.id}/attempts`).set('X-CSRF-Token', adminCsrf).send({
     menteeId: mentee.id,
     attemptId,
     answers: { [q1.id]: '2', [q2.id]: 'Scrambles plaintext with a key.' },
@@ -227,7 +227,7 @@ test('Safe Exam Browser (SEB) mode generates config on publish and rejects ordin
   assert.ok(sebFile.text.includes(`<string>${sebMeta.body.sebConfigKey}</string>`))
 
   const ordinaryStart = await client
-    .post(`/api/learner/assessments/${draft.id}/start`)
+    .post(`/api/learner/assessments/${draft.id}/start`).set('X-CSRF-Token', adminCsrf)
     .set('User-Agent', 'Mozilla/5.0 SEB/3.7.0')
     .send({ menteeId: mentee.id })
   assert.equal(ordinaryStart.status, 403)
@@ -250,7 +250,7 @@ test('Safe Exam Browser (SEB) mode generates config on publish and rejects ordin
   assert.equal(sebCheckValid.body.sebVerified, true)
 
   const validStart = await client
-    .post(startPath)
+    .post(startPath).set('X-CSRF-Token', adminCsrf)
     .set('Host', '127.0.0.1:80')
     .set('X-SafeExamBrowser-ConfigKeyHash', sebRequestHash(startPath, sebMeta.body.sebConfigKey))
     .send({ menteeId: mentee.id })
@@ -258,13 +258,13 @@ test('Safe Exam Browser (SEB) mode generates config on publish and rejects ordin
   const attemptId = validStart.body.attempt.id
 
   const blockedSave = await client
-    .put(`/api/learner/attempts/${attemptId}/responses`)
+    .put(`/api/learner/attempts/${attemptId}/responses`).set('X-CSRF-Token', adminCsrf)
     .send({ menteeId: mentee.id, answers: { [q.id]: 'Safe Exam Browser' } })
   assert.equal(blockedSave.status, 403)
 
   const savePath = `/api/learner/attempts/${attemptId}/responses`
   const validSave = await client
-    .put(savePath)
+    .put(savePath).set('X-CSRF-Token', adminCsrf)
     .set('Host', '127.0.0.1:80')
     .set('X-SafeExamBrowser-RequestHash', sebRequestHash(savePath, customBek))
     .send({ menteeId: mentee.id, answers: { [q.id]: 'Safe Exam Browser' } })
@@ -272,7 +272,7 @@ test('Safe Exam Browser (SEB) mode generates config on publish and rejects ordin
 
   const submitPath = `/api/learner/assessments/${draft.id}/attempts`
   const validSubmit = await client
-    .post(submitPath)
+    .post(submitPath).set('X-CSRF-Token', adminCsrf)
     .set('Host', '127.0.0.1:80')
     .set('X-SafeExamBrowser-ConfigKeyHash', sebRequestHash(submitPath, sebMeta.body.sebConfigKey))
     .send({ menteeId: mentee.id, attemptId, answers: { [q.id]: 'Safe Exam Browser' } })

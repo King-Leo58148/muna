@@ -1,6 +1,12 @@
-import { randomInt, randomUUID } from 'node:crypto'
+import { createHash, randomInt, randomUUID } from 'node:crypto'
 import { initialsFor, questionFromRow } from '../db.js'
 import { formatPoints, gradeQuestionResponse, sanitizeQuestionForLearner } from '../question-utils.js'
+import { FLAGGABLE_SECURITY_EVENTS } from './validation.js'
+
+/** Grace window for client clocks and network latency around an attempt deadline. */
+export const EXPIRY_GRACE_MS = 5000
+/** Hard ceiling on telemetry rows per attempt so a misbehaving client cannot flood storage. */
+export const MAX_SECURITY_EVENTS_PER_ATTEMPT = 500
 
 export function shuffleList(items) {
   const copy = [...items]
@@ -39,7 +45,174 @@ export function getAttemptAllowance(db, assessment, menteeId) {
   }
 }
 
-export function getOrderedLearnerQuestions(db, assessmentId, activeAttempt = null) {
+export function isSequential(assessment) {
+  return assessment?.navigation_mode === 'sequential'
+}
+
+export function parseJsonObject(value, fallback = {}) {
+  try {
+    const parsed = JSON.parse(value || '')
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : fallback
+  } catch {
+    return fallback
+  }
+}
+
+/** One-way reference to the sign-in session that owns an attempt; the raw session id is never stored. */
+export function sessionFingerprint(req) {
+  if (!req.sessionID) return null
+  return createHash('sha256').update(`muna-attempt:${req.sessionID}`).digest('hex').slice(0, 32)
+}
+
+export function getAttemptQuestionIds(db, assessmentId, attempt) {
+  const baseIds = db.prepare(`
+    SELECT question_id FROM assessment_questions WHERE assessment_id = ? ORDER BY position
+  `).all(assessmentId).map((row) => row.question_id)
+  try {
+    const parsedOrder = JSON.parse(attempt?.question_order_json || '[]')
+    if (Array.isArray(parsedOrder) && parsedOrder.length > 0) {
+      const known = new Set(baseIds)
+      return parsedOrder.filter((id) => known.has(id))
+    }
+  } catch {
+    // fall through to the authored order
+  }
+  return baseIds
+}
+
+/**
+ * Merge an incoming draft with the stored draft under the assessment's navigation rules.
+ * Unknown question ids are dropped. In sequential mode, questions behind the learner's furthest
+ * position are frozen to their stored value, questions ahead of it are ignored, and advancing one
+ * step requires a gradable answer for the current question.
+ */
+export function mergeDraftAnswers(db, { assessment, attempt, incoming, requestedPosition }) {
+  const orderedIds = getAttemptQuestionIds(db, assessment.id, attempt)
+  const stored = parseJsonObject(attempt.draft_answers_json)
+  const merged = {}
+  if (!isSequential(assessment)) {
+    for (const id of orderedIds) {
+      if (Object.hasOwn(incoming, id)) merged[id] = incoming[id]
+      else if (Object.hasOwn(stored, id)) merged[id] = stored[id]
+    }
+    return { answers: merged, furthestPosition: attempt.furthest_position || 0 }
+  }
+
+  const lastIndex = Math.max(0, orderedIds.length - 1)
+  const furthest = Math.min(Math.max(0, Number(attempt.furthest_position) || 0), lastIndex)
+  orderedIds.forEach((id, index) => {
+    if (index < furthest) {
+      if (Object.hasOwn(stored, id)) merged[id] = stored[id]
+    } else if (index === furthest) {
+      if (Object.hasOwn(incoming, id)) merged[id] = incoming[id]
+      else if (Object.hasOwn(stored, id)) merged[id] = stored[id]
+    }
+  })
+
+  let nextFurthest = furthest
+  const position = Number(requestedPosition)
+  if (Number.isInteger(position) && position === furthest + 1 && position <= lastIndex) {
+    const currentId = orderedIds[furthest]
+    const questionRow = db.prepare('SELECT * FROM questions WHERE id = ?').get(currentId)
+    const graded = questionRow ? gradeQuestionResponse(questionFromRow(questionRow), merged[currentId]) : { error: 'Question not found.' }
+    if (graded.error) {
+      return { answers: merged, furthestPosition: furthest, error: 'Answer this question before moving to the next one.' }
+    }
+    nextFurthest = position
+  }
+  return { answers: merged, furthestPosition: nextFurthest }
+}
+
+/** Insert a security event and raise or update the attempt's integrity flag when the event warrants review. */
+export function recordSecurityEvent(db, { attempt, assessment, mentee, eventType, detail = '', clientTimestamp = null, now = new Date().toISOString() }) {
+  const eventCount = db.prepare('SELECT COUNT(*) AS count FROM security_events WHERE attempt_id = ?').get(attempt.id).count
+  if (eventCount >= MAX_SECURITY_EVENTS_PER_ATTEMPT) return null
+  const eventId = `SE-${randomUUID().slice(0, 8).toUpperCase()}`
+  db.prepare(`
+    INSERT INTO security_events (
+      id, attempt_id, assessment_id, mentee_id, event_type, detail, client_timestamp, server_timestamp
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(eventId, attempt.id, assessment.id, mentee.id, eventType, detail, clientTimestamp, now)
+
+  if (FLAGGABLE_SECURITY_EVENTS.includes(eventType)) {
+    const counts = db.prepare(`
+      SELECT event_type, COUNT(*) AS count FROM security_events
+      WHERE attempt_id = ? AND event_type IN (${FLAGGABLE_SECURITY_EVENTS.map(() => '?').join(', ')})
+      GROUP BY event_type
+    `).all(attempt.id, ...FLAGGABLE_SECURITY_EVENTS)
+    const byType = Object.fromEntries(counts.map((row) => [row.event_type, row.count]))
+    const focusCount = (byType.visibility_hidden || 0) + (byType.fullscreen_exited || 0)
+    const isStrictTermination = assessment.security_mode === 'strict_web' && eventType === 'visibility_hidden'
+    const parts = []
+    if (focusCount) parts.push(`${focusCount} focus/full-screen exit${focusCount === 1 ? '' : 's'}`)
+    if (byType.clipboard_paste) parts.push(`${byType.clipboard_paste} paste attempt${byType.clipboard_paste === 1 ? '' : 's'}`)
+    if (byType.multiple_tabs) parts.push(`${byType.multiple_tabs} duplicate-tab signal${byType.multiple_tabs === 1 ? '' : 's'}`)
+    if (byType.session_mismatch) parts.push(`${byType.session_mismatch} access${byType.session_mismatch === 1 ? '' : 'es'} from another sign-in session`)
+    const signalTitle = isStrictTermination
+      ? 'Attempt terminated — page focus lost in strict web mode'
+      : eventType === 'session_mismatch'
+        ? 'Attempt used from a second sign-in session'
+        : eventType === 'multiple_tabs'
+          ? 'Assessment opened in more than one tab'
+          : eventType === 'clipboard_paste'
+            ? 'Paste attempted during assessment'
+            : 'Page focus or full-screen change during assessment'
+    const signalDetail = `${isStrictTermination ? `Strict web mode locked attempt ${attempt.id} on visibility loss. ` : ''}Recorded during attempt ${attempt.id}: ${parts.join(', ')}.`
+    const existingFlag = db.prepare('SELECT * FROM flags WHERE attempt_id = ?').get(attempt.id)
+    if (existingFlag) {
+      // Keep the strongest headline: a termination notice is never replaced by a softer signal.
+      const keepTitle = existingFlag.signal.startsWith('Attempt terminated') && !isStrictTermination
+      db.prepare(`UPDATE flags SET signal = ?, detail = ?, level = CASE WHEN level = 'Dismissed' THEN 'Needs review' ELSE level END WHERE id = ?`)
+        .run(keepTitle ? existingFlag.signal : signalTitle, signalDetail, existingFlag.id)
+    } else {
+      db.prepare(`
+        INSERT INTO flags (id, organisation_id, attempt_id, student, initials, assessment, signal, detail, level, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Needs review', ?)
+      `).run(
+        `F-${randomUUID().slice(0, 8).toUpperCase()}`,
+        assessment.organisation_id || 'ORG-DEFAULT',
+        attempt.id,
+        mentee.name,
+        initialsFor(mentee.name),
+        assessment.title,
+        signalTitle,
+        signalDetail,
+        now,
+      )
+    }
+  }
+  return db.prepare('SELECT * FROM security_events WHERE id = ?').get(eventId)
+}
+
+/**
+ * Detect an in-progress attempt being driven from a sign-in session other than the one that started it
+ * (for example, a second device or someone else using the learner's account). Logged once per foreign session.
+ */
+export function checkAttemptSession(db, req, { attempt, assessment, mentee }) {
+  if (!attempt || attempt.status !== 'in_progress') return
+  const fingerprint = sessionFingerprint(req)
+  if (!fingerprint) return
+  if (!attempt.session_fingerprint) {
+    db.prepare('UPDATE assessment_attempts SET session_fingerprint = ? WHERE id = ?').run(fingerprint, attempt.id)
+    return
+  }
+  if (attempt.session_fingerprint === fingerprint) return
+  const marker = `session ref ${fingerprint.slice(0, 8)}`
+  const already = db.prepare(`
+    SELECT 1 FROM security_events WHERE attempt_id = ? AND event_type = 'session_mismatch' AND detail LIKE ?
+  `).get(attempt.id, `%${marker}%`)
+  if (already) return
+  recordSecurityEvent(db, {
+    attempt,
+    assessment,
+    mentee,
+    eventType: 'session_mismatch',
+    detail: `Attempt accessed from a different sign-in session (${marker}).`,
+  })
+}
+
+export function getOrderedLearnerQuestions(db, assessmentId, activeAttempt = null, assessment = null) {
   const rows = db.prepare(`
     SELECT q.* FROM assessment_questions aq
     JOIN questions q ON q.id = aq.question_id
@@ -62,6 +235,10 @@ export function getOrderedLearnerQuestions(db, assessmentId, activeAttempt = nul
     } catch {
       optionOrders = {}
     }
+  }
+  if (activeAttempt && isSequential(assessment)) {
+    // Sequential delivery reveals questions one at a time; later questions never leave the server early.
+    orderedIds = orderedIds.slice(0, (Number(activeAttempt.furthest_position) || 0) + 1)
   }
   return orderedIds.map((id) => {
     const q = { ...byId.get(id) }
@@ -199,12 +376,7 @@ export function finalizeAttemptRecord(db, {
 export function expireOverdueAttemptIfNeeded(db, assessment, mentee, attempt) {
   if (!attempt || attempt.status !== 'in_progress' || !attempt.expires_at) return null
   if (Date.now() < Date.parse(attempt.expires_at)) return null
-  let draftAnswers = {}
-  try {
-    draftAnswers = JSON.parse(attempt.draft_answers_json || '{}') || {}
-  } catch {
-    draftAnswers = {}
-  }
+  const draftAnswers = parseJsonObject(attempt.draft_answers_json)
   const tx = db.transaction(() => finalizeAttemptRecord(db, {
     assessment,
     mentee,

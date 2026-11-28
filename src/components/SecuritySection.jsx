@@ -38,6 +38,10 @@ export default function SecuritySection() {
               </li>
               <li className="sec-list-item">
                 <CheckCircle2 size={16} />
+                <span>Paste, duplicate-tab and second-device use flagged for review</span>
+              </li>
+              <li className="sec-list-item">
+                <CheckCircle2 size={16} />
                 <span>Answer keys never shipped to client bundle</span>
               </li>
             </ul>
@@ -55,11 +59,11 @@ export default function SecuritySection() {
             <ul className="sec-list">
               <li className="sec-list-item">
                 <CheckCircle2 size={16} />
-                <span>Restricts secondary monitors and virtual machines</span>
+                <span>Kiosk window with switching to other apps disabled</span>
               </li>
               <li className="sec-list-item">
                 <CheckCircle2 size={16} />
-                <span>Blocks screen recorders, Zoom, Discord, and Telegram</span>
+                <span>Ordinary browsers rejected via server-verified SEB key hashes</span>
               </li>
               <li className="sec-list-item">
                 <CheckCircle2 size={16} />

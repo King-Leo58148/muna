@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import PaginationBar from '../components/PaginationBar'
 import { formatDateTime } from '../format'
 import apiRequest from '../services/adminApi'
+import { securityEventLabel } from '../securityEvents'
 
 const emptyForm = { name: '', email: '' }
 
@@ -142,7 +143,7 @@ export default function Mentees({ dashboard }) {
                 <strong>Security events ({historyData.securityEvents.length})</strong>
                 {historyData.securityEvents.length > 0 ? historyData.securityEvents.map((ev) => (
                   <div className="review-record" key={ev.id}>
-                    <strong>{ev.assessmentTitle}: {ev.eventType}</strong>
+                    <strong>{ev.assessmentTitle}: {securityEventLabel(ev.eventType)}</strong>
                     <span>{formatDateTime(ev.serverTimestamp)} (Attempt {ev.attemptId})</span>
                     {ev.detail && <p>{ev.detail}</p>}
                   </div>

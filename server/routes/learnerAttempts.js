@@ -1,20 +1,59 @@
 import { randomUUID } from 'node:crypto'
 import { questionFromRow } from '../db.js'
-import { requireAuth } from '../middleware/auth.js'
+import { requireAuth, verifyCsrf } from '../middleware/auth.js'
 import { verifySebRequest } from '../lib/seb.js'
 import {
+  EXPIRY_GRACE_MS,
+  checkAttemptSession,
   expireOverdueAttemptIfNeeded,
   finalizeAttemptRecord,
   getAttemptAllowance,
   getAvailabilityState,
   getOrderedLearnerQuestions,
+  isSequential,
+  mergeDraftAnswers,
+  parseJsonObject,
   resultsAreVisible,
+  sessionFingerprint,
   shuffleList,
 } from '../lib/assessmentDelivery.js'
 
+function serializeActiveAttempt(row) {
+  return {
+    id: row.id,
+    startedAt: row.started_at,
+    expiresAt: row.expires_at || null,
+    lastSavedAt: row.last_saved_at || null,
+    draftAnswers: parseJsonObject(row.draft_answers_json),
+    furthestPosition: row.furthest_position || 0,
+  }
+}
+
+function questionCountFor(db, assessmentId) {
+  return db.prepare('SELECT COUNT(*) AS count FROM assessment_questions WHERE assessment_id = ?').get(assessmentId).count
+}
+
 /** Register learner attempt start, autosave draft persistence, and final submission routes. */
 export function registerLearnerAttemptRoutes(router, { db, checkLearnerAccess }) {
-  router.post('/learner/assessments/:id/start', requireAuth, (req, res) => {
+  /** Load and authorize the attempt, assessment, and mentee behind an attempt-scoped learner request. */
+  function loadAttemptContext(req, attemptId, menteeId) {
+    const attempt = db.prepare('SELECT * FROM assessment_attempts WHERE id = ?').get(attemptId)
+    if (!attempt || attempt.mentee_id !== menteeId) return { statusCode: 404, error: 'Active attempt not found.' }
+    const assessment = db.prepare('SELECT * FROM assessments WHERE id = ?').get(attempt.assessment_id)
+    const mentee = db.prepare('SELECT * FROM mentees WHERE id = ?').get(menteeId)
+    if (!assessment || !mentee) return { statusCode: 404, error: 'Assessment not found.' }
+    const access = checkLearnerAccess(req, mentee)
+    if (!access.ok) return { statusCode: access.statusCode, error: access.error }
+    const sebCheck = verifySebRequest(req, assessment)
+    if (!sebCheck.ok) return { statusCode: 403, error: sebCheck.error, sebRequired: true }
+    return { attempt, assessment, mentee }
+  }
+
+  function sendError(res, outcome) {
+    res.status(outcome.statusCode).json({ error: outcome.error, ...(outcome.sebRequired ? { sebRequired: true } : {}) })
+  }
+
+  router.post('/learner/assessments/:id/start', requireAuth, verifyCsrf, (req, res) => {
     const menteeId = typeof req.body?.menteeId === 'string' ? req.body.menteeId : ''
     const startTx = db.transaction(() => {
       const assessment = db.prepare('SELECT * FROM assessments WHERE id = ?').get(req.params.id)
@@ -30,17 +69,10 @@ export function registerLearnerAttemptRoutes(router, { db, checkLearnerAccess })
       const access = checkLearnerAccess(req, mentee)
       if (!access.ok) return { statusCode: access.statusCode, error: access.error }
       const sebCheck = verifySebRequest(req, assessment)
-      if (!sebCheck.ok) {
-        return { statusCode: 403, error: sebCheck.error, sebRequired: true }
-      }
+      if (!sebCheck.ok) return { statusCode: 403, error: sebCheck.error, sebRequired: true }
 
       const availability = getAvailabilityState(assessment)
-      if (availability === 'upcoming') {
-        return { statusCode: 403, error: 'This assessment is not open yet.' }
-      }
-      if (availability === 'closed') {
-        return { statusCode: 403, error: 'The availability window for this assessment has closed.' }
-      }
+      if (availability === 'upcoming') return { statusCode: 403, error: 'This assessment is not open yet.' }
 
       const existingActive = db.prepare(`
         SELECT * FROM assessment_attempts
@@ -48,35 +80,29 @@ export function registerLearnerAttemptRoutes(router, { db, checkLearnerAccess })
         ORDER BY started_at DESC LIMIT 1
       `).get(req.params.id, menteeId)
       if (existingActive) {
-        let parsedDraft
-        try {
-          parsedDraft = JSON.parse(existingActive.draft_answers_json || '{}') || {}
-        } catch {
-          parsedDraft = {}
-        }
         if (!existingActive.expires_at || Date.now() < Date.parse(existingActive.expires_at)) {
+          checkAttemptSession(db, req, { attempt: existingActive, assessment, mentee })
           return {
             statusCode: 200,
             resumed: true,
-            attempt: {
-              id: existingActive.id,
-              startedAt: existingActive.started_at,
-              expiresAt: existingActive.expires_at || null,
-              lastSavedAt: existingActive.last_saved_at || null,
-              draftAnswers: parsedDraft,
-            },
-            questions: getOrderedLearnerQuestions(db, assessment.id, existingActive),
+            attempt: serializeActiveAttempt(existingActive),
+            questions: getOrderedLearnerQuestions(db, assessment.id, existingActive, assessment),
+            totalQuestions: questionCountFor(db, assessment.id),
           }
         }
         finalizeAttemptRecord(db, {
           assessment,
           mentee,
-          submittedAnswers: parsedDraft,
+          submittedAnswers: parseJsonObject(existingActive.draft_answers_json),
           existingAttempt: existingActive,
           status: 'expired',
           submittedAt: existingActive.expires_at,
           allowPartial: true,
         })
+      }
+
+      if (availability === 'closed') {
+        return { statusCode: 403, error: 'The availability window for this assessment has closed.' }
       }
 
       const usedCount = db.prepare(`
@@ -110,9 +136,7 @@ export function registerLearnerAttemptRoutes(router, { db, checkLearnerAccess })
       let expiresAt = null
       if (assessment.time_limit_minutes) {
         let endMs = nowMs + assessment.time_limit_minutes * 60 * 1000
-        if (assessment.available_until) {
-          endMs = Math.min(endMs, Date.parse(assessment.available_until))
-        }
+        if (assessment.available_until) endMs = Math.min(endMs, Date.parse(assessment.available_until))
         expiresAt = new Date(endMs).toISOString()
       } else if (assessment.available_until) {
         expiresAt = assessment.available_until
@@ -123,9 +147,9 @@ export function registerLearnerAttemptRoutes(router, { db, checkLearnerAccess })
         INSERT INTO assessment_attempts (
           id, assessment_id, mentee_id, answers_json, score, grading_status, earned_points, max_points,
           status, started_at, expires_at, draft_answers_json, question_order_json, option_orders_json,
-          last_saved_at, submitted_at
+          last_saved_at, session_fingerprint, furthest_position, submitted_at
         )
-        VALUES (?, ?, ?, '[]', '0 / 0', 'Graded', 0, 0, 'in_progress', ?, ?, '{}', ?, ?, ?, '')
+        VALUES (?, ?, ?, '[]', '0 / 0', 'Graded', 0, 0, 'in_progress', ?, ?, '{}', ?, ?, ?, ?, 0, '')
       `).run(
         attemptId,
         assessment.id,
@@ -135,195 +159,133 @@ export function registerLearnerAttemptRoutes(router, { db, checkLearnerAccess })
         JSON.stringify(questionOrder),
         JSON.stringify(optionOrders),
         startedAt,
+        sessionFingerprint(req),
       )
       const createdRow = db.prepare('SELECT * FROM assessment_attempts WHERE id = ?').get(attemptId)
       return {
         statusCode: 201,
         resumed: false,
-        attempt: {
-          id: attemptId,
-          startedAt,
-          expiresAt,
-          lastSavedAt: startedAt,
-          draftAnswers: {},
-        },
-        questions: getOrderedLearnerQuestions(db, assessment.id, createdRow),
+        attempt: serializeActiveAttempt(createdRow),
+        questions: getOrderedLearnerQuestions(db, assessment.id, createdRow, assessment),
+        totalQuestions: baseIds.length,
       }
     })
 
     const outcome = startTx.immediate()
     if (outcome.error) {
-      res.status(outcome.statusCode).json({ error: outcome.error, ...(outcome.sebRequired ? { sebRequired: true } : {}) })
+      sendError(res, outcome)
       return
     }
     res.status(outcome.statusCode).json({
       attempt: outcome.attempt,
       questions: outcome.questions,
+      totalQuestions: outcome.totalQuestions,
       resumed: outcome.resumed,
     })
   })
 
-  router.put('/learner/attempts/:attemptId/responses', requireAuth, (req, res) => {
+  router.put('/learner/attempts/:attemptId/responses', requireAuth, verifyCsrf, (req, res) => {
     const menteeId = typeof req.body?.menteeId === 'string' ? req.body.menteeId : ''
     const answers = req.body?.answers
     if (!answers || typeof answers !== 'object' || Array.isArray(answers)) {
       res.status(400).json({ error: 'Answers object is required.' })
       return
     }
-    const attempt = db.prepare('SELECT * FROM assessment_attempts WHERE id = ?').get(req.params.attemptId)
-    if (!attempt || attempt.mentee_id !== menteeId) {
-      res.status(404).json({ error: 'Active attempt not found.' })
-      return
-    }
-    const assessment = db.prepare('SELECT * FROM assessments WHERE id = ?').get(attempt.assessment_id)
-    const mentee = db.prepare('SELECT * FROM mentees WHERE id = ?').get(menteeId)
-    if (!assessment || !mentee) {
-      res.status(404).json({ error: 'Assessment not found.' })
-      return
-    }
-    const access = checkLearnerAccess(req, mentee)
-    if (!access.ok) {
-      res.status(access.statusCode).json({ error: access.error })
-      return
-    }
-    const sebCheck = verifySebRequest(req, assessment)
-    if (!sebCheck.ok) {
-      res.status(403).json({ error: sebCheck.error, sebRequired: true })
-      return
-    }
-    const expired = expireOverdueAttemptIfNeeded(db, assessment, mentee, attempt)
-    if (expired) {
-      const showResults = resultsAreVisible(assessment)
-      res.status(409).json({
-        error: 'Time expired. Your last saved responses were automatically submitted.',
-        expired: true,
-        attempt: {
-          ...expired.attempt,
-          score: showResults ? expired.attempt.score : null,
-          resultsVisible: showResults,
-        },
-      })
-      return
-    }
-    if (attempt.status !== 'in_progress') {
-      res.status(409).json({ error: 'This attempt has already been submitted.' })
-      return
-    }
-    const now = new Date().toISOString()
-    db.prepare(`
-      UPDATE assessment_attempts SET draft_answers_json = ?, last_saved_at = ?
-      WHERE id = ? AND status = 'in_progress'
-    `).run(JSON.stringify(answers), now, attempt.id)
-    res.json({ ok: true, lastSavedAt: now })
+    const saveTx = db.transaction(() => {
+      const context = loadAttemptContext(req, req.params.attemptId, menteeId)
+      if (context.error) return context
+      const { attempt, assessment, mentee } = context
+      const expired = expireOverdueAttemptIfNeeded(db, assessment, mentee, attempt)
+      if (expired) {
+        const showResults = resultsAreVisible(assessment)
+        return {
+          statusCode: 409,
+          error: 'Time expired. Your last saved responses were automatically submitted.',
+          expired: true,
+          attempt: {
+            ...expired.attempt,
+            score: showResults ? expired.attempt.score : null,
+            resultsVisible: showResults,
+          },
+        }
+      }
+      if (attempt.status !== 'in_progress') {
+        return { statusCode: 409, error: 'This attempt has already been submitted.' }
+      }
+      checkAttemptSession(db, req, { attempt, assessment, mentee })
+      const merged = mergeDraftAnswers(db, { assessment, attempt, incoming: answers, requestedPosition: req.body?.position })
+      const now = new Date().toISOString()
+      db.prepare(`
+        UPDATE assessment_attempts SET draft_answers_json = ?, last_saved_at = ?, furthest_position = ?
+        WHERE id = ? AND status = 'in_progress'
+      `).run(JSON.stringify(merged.answers), now, merged.furthestPosition, attempt.id)
+      const updated = { ...attempt, furthest_position: merged.furthestPosition }
+      return {
+        statusCode: merged.error ? 422 : 200,
+        ...(merged.error ? { error: merged.error } : {}),
+        ok: !merged.error,
+        lastSavedAt: now,
+        furthestPosition: merged.furthestPosition,
+        ...(isSequential(assessment) ? { questions: getOrderedLearnerQuestions(db, assessment.id, updated, assessment) } : {}),
+      }
+    })
+    const outcome = saveTx.immediate()
+    const { statusCode, ...body } = outcome
+    res.status(statusCode).json(body)
   })
 
-  router.post('/learner/assessments/:id/attempts', requireAuth, (req, res) => {
-    const assessment = db.prepare('SELECT * FROM assessments WHERE id = ?').get(req.params.id)
-    if (!assessment) {
-      res.status(404).json({ error: 'Assessment not found.' })
-      return
-    }
-    if (assessment.status !== 'Published') {
-      res.status(400).json({ error: 'This assessment is not accepting attempts.' })
-      return
-    }
+  router.post('/learner/assessments/:id/attempts', requireAuth, verifyCsrf, (req, res) => {
     const menteeId = typeof req.body?.menteeId === 'string' ? req.body.menteeId : ''
-    const assignment = db.prepare(`
-      SELECT 1 FROM assessment_assignments
-      WHERE assessment_id = ? AND mentee_id = ?
-    `).get(req.params.id, menteeId)
-    const mentee = db.prepare('SELECT * FROM mentees WHERE id = ?').get(menteeId)
-    if (!assignment || !mentee || (mentee.organisation_id || 'ORG-DEFAULT') !== (assessment.organisation_id || 'ORG-DEFAULT')) {
-      res.status(403).json({ error: 'This assessment is not assigned to the mentee.' })
-      return
-    }
-    const access = checkLearnerAccess(req, mentee)
-    if (!access.ok) {
-      res.status(access.statusCode).json({ error: access.error })
-      return
-    }
-    const sebCheck = verifySebRequest(req, assessment)
-    if (!sebCheck.ok) {
-      res.status(403).json({ error: sebCheck.error, sebRequired: true })
-      return
-    }
+    const attemptId = typeof req.body?.attemptId === 'string' ? req.body.attemptId : ''
     const submittedAnswers = req.body?.answers
+    if (!attemptId) {
+      res.status(400).json({ error: 'Start the assessment before submitting answers.' })
+      return
+    }
     if (!submittedAnswers || typeof submittedAnswers !== 'object' || Array.isArray(submittedAnswers)) {
       res.status(400).json({ error: 'Submitted answers are required.' })
       return
     }
-    const attemptIdParam = typeof req.body?.attemptId === 'string' ? req.body.attemptId : ''
-    const allowAutoExpiry = Boolean(req.body?.autoExpired)
 
     const submitTx = db.transaction(() => {
-      if (attemptIdParam) {
-        const existingAttempt = db.prepare(`
-          SELECT * FROM assessment_attempts WHERE id = ? AND assessment_id = ? AND mentee_id = ?
-        `).get(attemptIdParam, assessment.id, menteeId)
-        if (!existingAttempt) {
-          return { statusCode: 404, error: 'Attempt not found.' }
-        }
-        if (existingAttempt.status !== 'in_progress') {
-          return { statusCode: 409, error: 'This attempt has already been submitted.' }
-        }
-        const overdue = existingAttempt.expires_at && Date.now() > Date.parse(existingAttempt.expires_at) + 5000
-        let finalAnswers = submittedAnswers
-        if (overdue) {
-          try {
-            finalAnswers = JSON.parse(existingAttempt.draft_answers_json || '{}') || submittedAnswers
-          } catch {
-            finalAnswers = submittedAnswers
-          }
-        }
-        const finalized = finalizeAttemptRecord(db, {
-          assessment,
-          mentee,
-          submittedAnswers: finalAnswers,
-          existingAttempt,
-          status: overdue || allowAutoExpiry ? 'expired' : 'submitted',
-          submittedAt: new Date().toISOString(),
-          allowPartial: overdue || allowAutoExpiry,
-        })
-        if (finalized.error) return { statusCode: 400, error: finalized.error }
-        const attemptCount = db.prepare(`
-          SELECT COUNT(*) AS count FROM assessment_attempts
-          WHERE assessment_id = ? AND mentee_id = ?
-        `).get(assessment.id, menteeId).count
-        return { statusCode: 201, attempt: finalized.attempt, attemptCount }
-      }
+      const context = loadAttemptContext(req, attemptId, menteeId)
+      if (context.error) return context
+      const { attempt, assessment, mentee } = context
+      if (attempt.assessment_id !== req.params.id) return { statusCode: 404, error: 'Attempt not found.' }
+      if (attempt.status !== 'in_progress') return { statusCode: 409, error: 'This attempt has already been submitted.' }
+      checkAttemptSession(db, req, { attempt, assessment, mentee })
 
-      const availability = getAvailabilityState(assessment)
-      if (availability === 'upcoming') {
-        return { statusCode: 403, error: 'This assessment is not open yet.' }
-      }
-      if (availability === 'closed') {
-        return { statusCode: 403, error: 'The availability window for this assessment has closed.' }
-      }
-      const attemptCount = db.prepare(`
-        SELECT COUNT(*) AS count FROM assessment_attempts
-        WHERE assessment_id = ? AND mentee_id = ?
-      `).get(req.params.id, menteeId).count
-      const allowance = getAttemptAllowance(db, assessment, menteeId)
-      if (attemptCount >= allowance.allowedAttempts) {
-        return { statusCode: 409, error: 'The maximum number of attempts has been reached.' }
-      }
+      const nowMs = Date.now()
+      const expiresMs = attempt.expires_at ? Date.parse(attempt.expires_at) : null
+      // After the deadline (plus grace) only the last server-acknowledged draft counts.
+      const overdue = expiresMs !== null && nowMs > expiresMs + EXPIRY_GRACE_MS
+      // A client may only claim auto-expiry when the deadline has genuinely arrived.
+      const clientExpiry = Boolean(req.body?.autoExpired) && expiresMs !== null && nowMs >= expiresMs - EXPIRY_GRACE_MS
+      const finalAnswers = overdue
+        ? parseJsonObject(attempt.draft_answers_json)
+        : mergeDraftAnswers(db, { assessment, attempt, incoming: submittedAnswers }).answers
       const finalized = finalizeAttemptRecord(db, {
         assessment,
         mentee,
-        submittedAnswers,
-        status: 'submitted',
-        submittedAt: new Date().toISOString(),
-        allowPartial: false,
+        submittedAnswers: finalAnswers,
+        existingAttempt: attempt,
+        status: overdue || clientExpiry ? 'expired' : 'submitted',
+        submittedAt: overdue ? attempt.expires_at : new Date(nowMs).toISOString(),
+        allowPartial: overdue || clientExpiry,
       })
       if (finalized.error) return { statusCode: 400, error: finalized.error }
-      return { statusCode: 201, attempt: finalized.attempt, attemptCount: attemptCount + 1 }
+      const attemptCount = db.prepare(`
+        SELECT COUNT(*) AS count FROM assessment_attempts WHERE assessment_id = ? AND mentee_id = ?
+      `).get(assessment.id, menteeId).count
+      return { statusCode: 201, attempt: finalized.attempt, attemptCount, assessment }
     })
 
     const outcome = submitTx.immediate()
     if (outcome.error) {
-      res.status(outcome.statusCode).json({ error: outcome.error })
+      sendError(res, outcome)
       return
     }
+    const { assessment } = outcome
     const showResults = resultsAreVisible(assessment)
     const allowance = getAttemptAllowance(db, assessment, menteeId)
     res.status(201).json({

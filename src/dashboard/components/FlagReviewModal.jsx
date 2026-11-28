@@ -3,15 +3,8 @@ import Icon from '../DashboardIcon'
 import { formatDateTime } from '../format'
 import apiRequest from '../services/adminApi'
 import StudentCell from './StudentCell'
+import { securityEventLabel } from '../securityEvents'
 
-const EVENT_LABELS = {
-  fullscreen_entered: 'Entered full-screen',
-  fullscreen_exited: 'Exited full-screen',
-  visibility_hidden: 'Page hidden (tab/app switch or minimized)',
-  visibility_visible: 'Returned to assessment page',
-  window_blur: 'Window lost focus',
-  window_focus: 'Window regained focus',
-}
 
 export default function FlagReviewModal({ flag, note, error, onNoteChange, onClose, onReview }) {
   const [timeline, setTimeline] = useState([])
@@ -46,7 +39,7 @@ export default function FlagReviewModal({ flag, note, error, onNoteChange, onClo
             <strong>Security event timeline ({flag.attemptId}{attemptInfo?.status ? ` · ${attemptInfo.status}` : ''})</strong>
             {timeline.length > 0 ? timeline.map((ev) => (
               <div className="review-record" key={ev.id}>
-                <strong>{EVENT_LABELS[ev.eventType] || ev.eventType}</strong>
+                <strong>{securityEventLabel(ev.eventType)}</strong>
                 <span>Server time: {formatDateTime(ev.serverTimestamp)}</span>
                 {ev.detail && <p>{ev.detail}</p>}
               </div>

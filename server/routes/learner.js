@@ -4,6 +4,7 @@ import {
   getAttemptAllowance,
   getAvailabilityState,
   getOrderedLearnerQuestions,
+  parseJsonObject,
   resultsAreVisible,
 } from '../lib/assessmentDelivery.js'
 import { registerLearnerSecurityRoutes } from './learnerSecurity.js'
@@ -67,15 +68,8 @@ export function registerLearnerRoutes(router, { db, checkLearnerAccess }) {
           WHERE assessment_id = ? AND mentee_id = ?
         `).get(row.id, req.params.menteeId).count
         const allowance = getAttemptAllowance(db, row, req.params.menteeId)
+        const questionCount = db.prepare('SELECT COUNT(*) AS count FROM assessment_questions WHERE assessment_id = ?').get(row.id).count
         const showResults = resultsAreVisible(row)
-        let draftAnswers = {}
-        if (activeAttemptRow) {
-          try {
-            draftAnswers = JSON.parse(activeAttemptRow.draft_answers_json || '{}') || {}
-          } catch {
-            draftAnswers = {}
-          }
-        }
         return {
           id: row.id,
           title: row.title,
@@ -101,7 +95,8 @@ export function registerLearnerRoutes(router, { db, checkLearnerAccess }) {
             startedAt: activeAttemptRow.started_at,
             expiresAt: activeAttemptRow.expires_at || null,
             lastSavedAt: activeAttemptRow.last_saved_at || null,
-            draftAnswers,
+            draftAnswers: parseJsonObject(activeAttemptRow.draft_answers_json),
+            furthestPosition: activeAttemptRow.furthest_position || 0,
           } : null,
           latestSubmission: latestRow ? {
             id: latestRow.id,
@@ -112,7 +107,9 @@ export function registerLearnerRoutes(router, { db, checkLearnerAccess }) {
             score: showResults ? latestRow.score : null,
             needsManualGrading: latestRow.grading_status === 'Needs manual grading',
           } : null,
-          questions: getOrderedLearnerQuestions(db, row.id, activeAttemptRow),
+          questionCount,
+          // Question content is only released inside a started attempt, so nobody can read the paper in advance.
+          questions: activeAttemptRow ? getOrderedLearnerQuestions(db, row.id, activeAttemptRow, row) : [],
         }
       }),
     })

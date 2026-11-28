@@ -4,8 +4,10 @@ import { formatRemaining, isQuestionAnswered } from './learnerUtils'
 
 export default function LearnerRunner({
   selected,
-  activeAttempt,
   activeQuestions,
+  totalQuestions,
+  lockdown,
+  advancing,
   displayedQuestions,
   currentIndex,
   answers,
@@ -19,12 +21,14 @@ export default function LearnerRunner({
   onSaveNow,
   onRequestFullscreen,
   onToggleMultiSelect,
-  onNavigate,
+  onAdvance,
   onSubmit,
 }) {
+  const sequential = selected.navigationMode === 'sequential'
+  const onLastQuestion = currentIndex >= totalQuestions - 1
   return (
     <form
-      className="learner-runner"
+      className={`learner-runner ${lockdown ? 'learner-runner-lockdown' : ''}`}
       onSubmit={(event) => {
         event.preventDefault()
         onSubmit()
@@ -71,9 +75,15 @@ export default function LearnerRunner({
         </div>
       )}
 
-      {selected.navigationMode === 'sequential' && (
+      {lockdown && (
+        <p className="runner-integrity-note" role="note">
+          Copy, paste and right-click are disabled for this assessment. Attempts are logged for your mentor.
+        </p>
+      )}
+
+      {sequential && (
         <p className="learner-attempts">
-          Question {currentIndex + 1} of {activeQuestions.length} (sequential navigation)
+          Question {currentIndex + 1} of {totalQuestions} · answers lock when you move to the next question
         </p>
       )}
 
@@ -168,22 +178,14 @@ export default function LearnerRunner({
       })}
 
       <div className="runner-actions">
-        {selected.navigationMode === 'sequential' && currentIndex > 0 && (
-          <button
-            type="button"
-            className="button button-secondary"
-            onClick={() => onNavigate(currentIndex - 1)}
-          >
-            Previous
-          </button>
-        )}
-        {selected.navigationMode === 'sequential' && currentIndex < activeQuestions.length - 1 ? (
+        {sequential && !onLastQuestion ? (
           <button
             type="button"
             className="button button-primary"
-            onClick={() => onNavigate(currentIndex + 1)}
+            disabled={advancing}
+            onClick={onAdvance}
           >
-            Next question
+            {advancing ? 'Saving…' : 'Lock answer & continue'}
           </button>
         ) : (
           <button className="button button-primary" type="submit" disabled={submitting}>
@@ -191,7 +193,6 @@ export default function LearnerRunner({
           </button>
         )}
       </div>
-      {activeAttempt ? null : null}
     </form>
   )
 }

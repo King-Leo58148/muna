@@ -12,6 +12,19 @@ export const SECURITY_EVENT_TYPES = [
   'visibility_visible',
   'window_blur',
   'window_focus',
+  'clipboard_copy',
+  'clipboard_paste',
+  'context_menu',
+  'multiple_tabs',
+  'session_mismatch',
+]
+/** Events that raise or update an integrity flag for mentor review. */
+export const FLAGGABLE_SECURITY_EVENTS = [
+  'visibility_hidden',
+  'fullscreen_exited',
+  'clipboard_paste',
+  'multiple_tabs',
+  'session_mismatch',
 ]
 export const INVITABLE_ROLES = ['Admin', 'Mentor', 'Mentee']
 export const MEMBER_STATUSES = ['Active', 'Suspended']

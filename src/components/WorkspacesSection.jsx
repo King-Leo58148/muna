@@ -70,7 +70,7 @@ export default function WorkspacesSection() {
               </div>
               <div className="role-feature-item">
                 <CheckCircle2 size={18} />
-                <span>Instant submission receipts with cryptographic timestamp</span>
+                <span>Instant submission receipts with server timestamps</span>
               </div>
             </div>
 

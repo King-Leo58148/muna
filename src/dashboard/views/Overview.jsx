@@ -5,7 +5,8 @@ import AnswerTable from '../components/AnswerTable'
 // Receives the `dashboard` context bag from AdminDashboard.jsx.
 export default function Overview({ dashboard }) {
   const { answers, summary, pendingAnswers, unresolvedFlags, navigate, openQuestionModal, selectAnswer, admin } = dashboard
-  const chartMax = Math.max(1, ...summary.weeklyActivity.map((item) => item.count))
+  // Round the scale up to a multiple of 4 so every quarter gridline label is an exact integer.
+  const chartMax = Math.max(4, Math.ceil(Math.max(0, ...summary.weeklyActivity.map((item) => item.count)) / 4) * 4)
   const today = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(new Date())
   const firstName = (admin?.name || 'Admin').trim().split(/\s+/)[0]
   const hour = new Date().getHours()
@@ -27,7 +28,7 @@ export default function Overview({ dashboard }) {
         <section className="panel activity-panel">
           <div className="panel-heading"><div><h2>Assessment activity</h2><p>Submissions over the past week</p></div><span className="chart-range">Last 7 days</span></div>
           <div className="chart" role="img" aria-label="Bar chart showing assessment activity across the week">
-            <div className="chart-grid"><span>{chartMax}</span><span>{Math.round(chartMax * 0.75)}</span><span>{Math.round(chartMax * 0.5)}</span><span>{Math.round(chartMax * 0.25)}</span><span>0</span></div>
+            <div className="chart-grid"><span>{chartMax}</span><span>{chartMax * 0.75}</span><span>{chartMax * 0.5}</span><span>{chartMax * 0.25}</span><span>0</span></div>
             <div className="chart-bars">{summary.weeklyActivity.map(({ day, count }) => <div className="chart-column" key={day}><div className="bar-track"><span className="bar" style={{ height: `${count === 0 ? 2 : Math.max(8, count / chartMax * 100)}%` }} /></div><span className="chart-day">{day}</span></div>)}</div>
           </div>
         </section>

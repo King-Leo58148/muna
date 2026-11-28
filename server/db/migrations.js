@@ -1,3 +1,6 @@
+import { SECURITY_EVENT_TYPES } from '../lib/validation.js'
+import { SECURITY_EVENT_CHECK_LIST } from './schema.js'
+
 /** Apply additive column, constraint, and tenant-index migrations for existing databases. */
 export function runMigrations(db) {
   function ensureColumn(table, column, definition) {
@@ -161,6 +164,40 @@ export function runMigrations(db) {
         SELECT id, 'ORG-DEFAULT', name, email FROM mentees;
         DROP TABLE mentees;
         ALTER TABLE mentees_new RENAME TO mentees;
+      `)
+    })()
+    db.pragma('foreign_keys = ON')
+  }
+
+  // Added after the rebuilds above so a rebuilt assessment_attempts table still gains these columns.
+  ensureColumn('assessment_attempts', 'session_fingerprint', 'TEXT')
+  ensureColumn('assessment_attempts', 'furthest_position', 'INTEGER NOT NULL DEFAULT 0')
+
+  // Rebuild security_events when its event_type CHECK predates the current integrity event list.
+  const eventsTableSql = db.prepare(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'security_events'"
+  ).get()?.sql || ''
+  if (eventsTableSql && SECURITY_EVENT_TYPES.some((type) => !eventsTableSql.includes(`'${type}'`))) {
+    db.pragma('foreign_keys = OFF')
+    db.transaction(() => {
+      db.exec(`
+        CREATE TABLE security_events_new (
+          id TEXT PRIMARY KEY,
+          attempt_id TEXT NOT NULL REFERENCES assessment_attempts(id) ON DELETE CASCADE,
+          assessment_id TEXT NOT NULL REFERENCES assessments(id) ON DELETE CASCADE,
+          mentee_id TEXT NOT NULL REFERENCES mentees(id) ON DELETE CASCADE,
+          event_type TEXT NOT NULL CHECK (event_type IN (${SECURITY_EVENT_CHECK_LIST})),
+          detail TEXT NOT NULL DEFAULT '',
+          client_timestamp TEXT,
+          server_timestamp TEXT NOT NULL
+        );
+        INSERT INTO security_events_new
+        SELECT id, attempt_id, assessment_id, mentee_id, event_type, detail, client_timestamp, server_timestamp
+        FROM security_events;
+        DROP TABLE security_events;
+        ALTER TABLE security_events_new RENAME TO security_events;
+        CREATE INDEX IF NOT EXISTS security_events_attempt_idx ON security_events (attempt_id, server_timestamp);
+        CREATE INDEX IF NOT EXISTS security_events_mentee_idx ON security_events (mentee_id, server_timestamp);
       `)
     })()
     db.pragma('foreign_keys = ON')

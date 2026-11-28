@@ -14,7 +14,7 @@ export default function LearnerBriefing({
     <div className="learner-briefing">
       {selected.description && <p className="assessment-description">{selected.description}</p>}
       <dl className="briefing-grid">
-        <div><dt>Questions</dt><dd>{selected.questions.length}</dd></div>
+        <div><dt>Questions</dt><dd>{selected.questionCount ?? selected.questions.length}</dd></div>
         <div><dt>Time limit</dt><dd>{selected.timeLimitMinutes ? `${selected.timeLimitMinutes} minutes` : 'Untimed'}</dd></div>
         <div>
           <dt>Attempts</dt>
@@ -51,8 +51,9 @@ export default function LearnerBriefing({
         {selected.securityMode === 'seb'
           ? 'Open the .seb configuration file in Safe Exam Browser to start. Contact your mentor if you need an accessibility accommodation or fallback.'
           : selected.securityMode === 'strict_web'
-            ? 'Under strict web mode, switching tabs or leaving the page will lock and submit your last saved answers for mentor review.'
-            : 'Visibility and focus transitions are logged with server timestamps for mentor review.'}
+            ? 'Under strict web mode, switching tabs or leaving the page will lock and submit your last saved answers for mentor review. Copy, paste and right-click are disabled.'
+            : 'Tab switches, paste actions and use of the attempt from another tab or device are logged with server timestamps for mentor review.'}
+        {selected.navigationMode === 'sequential' && ' Questions appear one at a time and each answer locks when you continue.'}
       </p>
 
       {selected.securityMode === 'seb' && selected.sebConfigReady && (

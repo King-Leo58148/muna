@@ -115,8 +115,14 @@ test('admin APIs require a session and persist questions, assessments, and revie
   assert.equal(publishAssessment.status, 200)
   assert.equal(publishAssessment.body.assessment.status, 'Published')
 
-  const learnerAttempt = await client.post(`/api/learner/assessments/${assessment.body.assessment.id}/attempts`)
+  const directSubmit = await client.post(`/api/learner/assessments/${assessment.body.assessment.id}/attempts`).set('X-CSRF-Token', csrfToken)
     .send({ menteeId: mentee.body.mentee.id, answers: { 'Q-104': 'Photosynthesis' } })
+  assert.equal(directSubmit.status, 400, 'submitting without a started attempt bypasses the timer and must be rejected')
+  const learnerStart = await client.post(`/api/learner/assessments/${assessment.body.assessment.id}/start`).set('X-CSRF-Token', csrfToken)
+    .send({ menteeId: mentee.body.mentee.id })
+  assert.equal(learnerStart.status, 201)
+  const learnerAttempt = await client.post(`/api/learner/assessments/${assessment.body.assessment.id}/attempts`).set('X-CSRF-Token', csrfToken)
+    .send({ menteeId: mentee.body.mentee.id, attemptId: learnerStart.body.attempt.id, answers: { 'Q-104': 'Photosynthesis' } })
   assert.equal(learnerAttempt.status, 201)
 
   const pauseAssessment = await client.patch(`/api/assessments/${assessment.body.assessment.id}/status`)
