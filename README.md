@@ -14,51 +14,49 @@ A mentor-led assessment platform with interactive question types and secure exam
 
 ## Tech stack
 
-| Layer    | Choice                                                |
-| :------- | :---------------------------------------------------- |
-| Frontend | React 19 + Vite + TypeScript                          |
-| Backend  | REST/typed RPC API with server-enforced authorization |
-| Database | PostgreSQL (tenant-aware, transactional attempts)     |
-| Storage  | Private object storage for drawings & media           |
-| Identity | Secure sessions, email verification, MFA for admins   |
+| Layer    | Choice                                                       |
+| :------- | :----------------------------------------------------------- |
+| Frontend | React 19 + Vite (JavaScript)                                 |
+| Backend  | Express REST API with server-enforced authorization          |
+| Database | SQLite (better-sqlite3); schema designed for PostgreSQL       |
+| Identity | Self-hosted sessions, bcrypt passwords, email verification    |
+| Storage  | Local filesystem; object storage is a later phase             |
 
 ## Getting started
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
-
-## Admin dashboard and API
-
-The admin dashboard is available at `#/dashboard`. Its Express API enforces admin sessions server-side and stores questions, assessments, assignments, review decisions, integrity follow-ups, sessions, and audit history in SQLite.
-
-1. Install dependencies with `npm install`.
-2. Run `npm run setup` to create a local `.env` containing a random session secret and one-time setup code. Keep `SETUP_CODE` private.
-3. Start the frontend and API together with `npm run dev`, then open `#/dashboard`. On first visit, enter your name, email, password (at least 10 characters), password confirmation, and the `SETUP_CODE` from `.env`. The setup form is available only until the first admin account is created.
-
-The SQLite database is created at `data/muna.sqlite`. `.env` and `data/` are ignored by Git. The database starts without seeded submissions, mentees, or integrity signals. Use the Mentees view to create students, assign assessments, and open the learner workflow at `#/learner/<mentee-id>`. Learner attempts are stored in SQLite and cannot exceed the assessment's 1–3 attempt limit.
-
-For production, build with `npm run build`, then run `npm start` with `NODE_ENV=production` and deployment-managed `SESSION_SECRET` and `SETUP_CODE` values. Serve the app over HTTPS. If behind a reverse proxy, set `HOST=0.0.0.0`, configure `TRUST_PROXY_HOPS` to the exact trusted proxy count, and ensure the proxy preserves the external host and protocol while sanitizing forwarded headers. Admin credentials are stored in SQLite with a bcrypt-hashed password. The backend rate-limits sign-in and setup, and uses HttpOnly/SameSite cookies, CSRF validation, and server-side authorization on admin APIs.
-
-If the admin forgets their password, stop the server and run `npm run reset-admin` in the project directory (with the same `DATABASE_PATH` configuration). The command deletes the admin account; restart the server and use the setup form with `SETUP_CODE` to create a replacement account.
-
-Run backend tests with `npm test`.
 ```bash
 npm install
-npm run dev      # start the dev server
+npm run setup    # creates .env with SESSION_SECRET and a one-time SETUP_CODE
+npm run dev      # starts the API and Vite dev server together
 npm run build    # production build
 npm run lint     # lint the codebase
 ```
 
-## Admin dashboard and API
+Routes:
 
-The admin dashboard is available at `#/dashboard`. Its Express API enforces admin sessions server-side and stores questions, assessments, assignments, review decisions, integrity follow-ups, sessions, and audit history in SQLite.
+- `/signup` — create an account and organisation (mentor) or join with an invitation (mentee)
+- `/login` — sign in and open your workspace
+- `/verify-email` — confirm an email address
+- `/o/<slug>` — organisation workspace (the legacy `#/dashboard` entry still opens it)
+- `#/learner/<mentee-id>` — learner assessment entry point
 
-1. Install dependencies with `npm install`.
-2. Run `npm run setup` in an interactive terminal. It prompts for the single admin email, display name, and a password without echoing it, then creates a local `.env` and random session secret. Use 14-72 UTF-8 bytes for the password.
-3. Start the frontend and API together with `npm run dev`.
+## First admin account
 
-The SQLite database is created at `data/muna.sqlite`. `.env` and `data/` are ignored by Git. Seeded submissions, mentees, integrity signals, members, and invitations are sample records; student-facing submission, membership, and signal-generation services are not included yet. Assessment maximum attempts default to 3 and can be set from 1 to 3; assessment configuration is saved server-side, but learner attempt creation and counting are not part of this admin workflow.
+`npm run setup` writes `.env` containing a random `SESSION_SECRET` and a one-time `SETUP_CODE`. Keep `SETUP_CODE` private.
 
-For production, build with `npm run build`, then run `npm start` with `NODE_ENV=production` and deployment-managed `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and `SESSION_SECRET` values. Serve the app over HTTPS. If behind a reverse proxy, set `HOST=0.0.0.0`, configure `TRUST_PROXY_HOPS` to the exact trusted proxy count, and ensure the proxy preserves the external host and protocol while sanitizing forwarded headers. The backend includes rate-limited sign-in, HttpOnly/SameSite cookies, CSRF validation, and server-side authorization on admin APIs.
+On the first visit after `npm run dev`, the setup form asks for name, email, password (at least 10 characters), password confirmation, and the `SETUP_CODE` from `.env`. The form is available only until the first admin account is created.
+
+## Database and behaviour
+
+The SQLite database is created at `data/muna.sqlite`. `.env` and `data/` are ignored by Git. The database starts without seeded submissions, mentees, or integrity signals; use the Mentees view to create students, assign assessments, and open the learner workflow. Learner attempts are stored in SQLite and cannot exceed the assessment's 1–3 attempt limit.
+
+## Production
+
+Build with `npm run build`, then run `npm start` with `NODE_ENV=production` and deployment-managed `SESSION_SECRET` and `SETUP_CODE` values. Serve the app over HTTPS. If behind a reverse proxy, set `HOST=0.0.0.0`, configure `TRUST_PROXY_HOPS` to the exact trusted proxy count, and ensure the proxy preserves the external host and protocol while sanitizing forwarded headers. Admin credentials are stored in SQLite with a bcrypt-hashed password. The backend rate-limits sign-in and setup, and uses HttpOnly/SameSite cookies, CSRF validation, and server-side authorization on workspace APIs.
+
+If the admin forgets their password, stop the server and run `npm run reset-admin` (with the same `DATABASE_PATH` configuration). The command deletes the admin account; restart the server and use the setup form with `SETUP_CODE` to create a replacement account.
+
+## Tests
 
 Run backend tests with `npm test`.
 
@@ -75,7 +73,8 @@ Run backend tests with `npm test`.
 
 ## Docs
 
-The full product definition lives in [`docs/PRD.md`](docs/PRD.md): requirements, architecture, threat model and phased delivery.
+- [`docs/PRD.md`](docs/PRD.md) — full product definition: requirements, architecture, threat model and phased delivery.
+- [`docs/phase-0-auth.md`](docs/phase-0-auth.md) — Phase 0 auth slice as implemented.
 
 ## Security honesty 🤝
 

@@ -2,15 +2,15 @@
 
 Scope: identity, organisation model, tenant isolation, and the mentor sign-up/sign-in flow. This is the auth portion of PRD Phase 0 (section 14). Adjacent Phase 0 items (TypeScript, routing, design system) are noted but out of scope here.
 
-## 1. Gap: current vs PRD
+## 1. Gap: before vs after
 
-| PRD requires | Current state |
-| :--- | :--- |
-| Multi-role accounts (owner/admin/mentor/mentee) | One env-based admin (`ADMIN_EMAIL`/`ADMIN_PASSWORD`) |
-| Mentor sign-up + email verification (FR-01) | `/signup` is a stub |
-| Organisation creation on sign-up (FR-01) | No `organisations` table |
-| Invitation-based mentee join (FR-02, FR-03) | Invitations are demo-only local state |
-| Tenant isolation (FR-10) | No org scoping anywhere |
+| PRD requires | Before | After |
+| :--- | :--- | :--- |
+| Multi-role accounts (owner/admin/mentor/mentee) | One env-based admin | Users + memberships with scoped roles |
+| Mentor sign-up + email verification (FR-01) | `/signup` stub | `/signup` → verify → workspace |
+| Organisation creation on sign-up (FR-01) | No `organisations` table | Org + owner membership created atomically |
+| Invitation-based mentee join (FR-02, FR-03) | Demo-only local state | Hashed, expiring, usage-limited invitations |
+| Tenant isolation (FR-10) | No org scoping | Every query scoped; covered by `multi-org-auth` tests |
 
 ## 2. Data model (new tables)
 
@@ -61,11 +61,13 @@ Every tenant-owned record carries `organisation_id` (PRD §12). Sessions already
 - All data queries scoped by `organisation_id`; never trust a client-supplied org id.
 - Automated tests prove one org cannot read/mutate another's data.
 
-## 7. Migration path
+## 7. Migration path (as implemented)
 
-- Keep the existing single-admin login working during transition.
-- Add the new tables; migrate the dashboard to be org-scoped.
-- `ADMIN_EMAIL`/`ADMIN_PASSWORD` becomes a bootstrap seed for the first org owner, then is removed.
+- The single env-based admin (`ADMIN_EMAIL`/`ADMIN_PASSWORD`) was replaced by a first-run setup flow:
+  `npm run setup` writes `SESSION_SECRET` and a one-time `SETUP_CODE`; the first visit creates the admin account through `POST /api/auth/setup`, which is disabled after the first account exists.
+- `npm run reset-admin` deletes the admin account so the setup flow can run again.
+- The dashboard moved to org-scoped `/o/:slug` (legacy `#/dashboard` still works).
+- Additional accounts are created through `/signup`; mentees join via invitations.
 
 ## 8. Build order
 
@@ -77,13 +79,13 @@ Every tenant-owned record carries `organisation_id` (PRD §12). Sessions already
 
 ## 9. Decisions (with recommendations)
 
-| Decision | Recommendation |
+| Decision | Resolution |
 | :--- | :--- |
-| TypeScript now or later | Later — keep JS for this slice; TS is a separate Phase 0 item |
-| SQLite vs PostgreSQL | SQLite now, design schema for PG migration (PRD allows stepping stone) |
-| Email provider | Resend (simple API, free tier) or SMTP; pick before step 2 |
-| Managed auth vs self-hosted | Self-hosted sessions (already built); revisit if MFA becomes required |
-| MFA for admins | Defer |
+| TypeScript now or later | Later — stayed on JS for this slice |
+| SQLite vs PostgreSQL | SQLite, with the schema layer isolated for a PG migration |
+| Email delivery | Verification tokens are returned to the client for now (dev-friendly); a real provider (Resend/SMTP) is still to be wired |
+| Managed auth vs self-hosted | **Self-hosted sessions won.** A parallel Supabase client was removed as dead code |
+| MFA for admins | Deferred |
 
 ## 10. Acceptance criteria (PRD exit condition)
 
