@@ -27,7 +27,7 @@ Run `npm run lint`, `npm test`, and `npm run build` to check a release.
 ## Optional features (all free)
 
 - **Google / GitHub sign-in:** set `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` and/or `GITHUB_CLIENT_ID`/`GITHUB_CLIENT_SECRET`, and register `<origin>/api/auth/oauth/<google|github>/callback` with the provider. Buttons appear automatically.
-- **AI question generation:** install [Ollama](https://ollama.com) on the server, run `ollama pull llama3.2`, and set `OLLAMA_MODEL=llama3.2`. Free, open-source, and runs on your own machine. Mentors review every draft before it is saved. Mentees never use it.
+- **AI question generation:** on the server, run `sh scripts/setup-ai.sh` once. It installs [Ollama](https://ollama.com) and a small model (`qwen2.5:1.5b`, about 1 GB, runs on CPU with 2 GB+ free RAM). Muna finds it automatically. `OLLAMA_MODEL` pins a different model; `OLLAMA_DISABLED=1` hides the feature. Free, open-source, and runs on your own machine. Mentors review every draft before it is saved. Mentees never use it.
 - **Camera proctoring:** recordings are stored under `RECORDINGS_PATH` (default: a `recordings` folder next to the database). Keep it on a backed-up volume. Face detection runs in the learner's browser with self-hosted MediaPipe; nothing is sent to third parties.
 
 Exam lockdown (strict web mode or camera-required exams) covers the screen, counts strikes on the server (default 3, then auto-submit), supports start and exit passwords, keeps answers on the device while offline, and syncs them when the connection returns.

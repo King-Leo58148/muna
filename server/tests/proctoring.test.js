@@ -201,6 +201,11 @@ test('AI question generation validates requests, returns only valid drafts, and 
 
 test('the free Ollama generator sends a schema-constrained request and explains setup problems', async () => {
   const { createOllamaQuestionGenerator } = await import('../lib/questionGenerator.js')
+  const { draftToQuestionInput } = await import('../lib/questionGenerator.js')
+  assert.equal(draftToQuestionInput({ type: 'mcq', prompt: 'p', options: ['Accra', 'Kumasi', 'accra'], correctAnswer: ' accra ' }).correctAnswer, 'Accra')
+  assert.deepEqual(draftToQuestionInput({ type: 'mcq', prompt: 'p', options: ['Accra', 'Kumasi', 'accra'], correctAnswer: 'Accra' }).options, ['Accra', 'Kumasi'])
+  assert.equal(draftToQuestionInput({ type: 'true_false', prompt: 'p', correctAnswer: 'true' }).correctAnswer, 'True')
+  assert.equal(draftToQuestionInput({ type: 'mcq', prompt: 'p', options: ['A', 'B'], correctAnswer: 'C' }).correctAnswer, 'C', 'never invents a match')
   assert.equal(createOllamaQuestionGenerator({ env: { OLLAMA_DISABLED: '1' } }), null, 'can be switched off')
   // Zero-config: discovers an installed model, preferring ones that handle JSON well
   let chatBody

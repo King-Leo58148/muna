@@ -57,9 +57,19 @@ export function draftToQuestionInput(draft, tags = []) {
     difficulty: ['Easy', 'Medium', 'Hard'].includes(draft.difficulty) ? draft.difficulty : 'Medium',
     tags,
   }
-  if (draft.type === 'mcq') return { ...base, options: draft.options, correctAnswer: draft.correctAnswer }
-  if (draft.type === 'multi_select') return { ...base, options: draft.options, correctAnswers: draft.correctAnswers, partialCredit: true }
-  if (draft.type === 'true_false') return { ...base, options: ['True', 'False'], correctAnswer: draft.correctAnswer }
+  // Small local models often differ only in case or spacing; match answers to options without inventing any.
+  const options = []
+  for (const raw of draft.options || []) {
+    const option = String(raw).trim()
+    if (option && !options.some((existing) => existing.toLowerCase() === option.toLowerCase())) options.push(option)
+  }
+  const matchOption = (answer) => options.find((option) => option.toLowerCase() === String(answer ?? '').trim().toLowerCase()) ?? String(answer ?? '').trim()
+  if (draft.type === 'mcq') return { ...base, options, correctAnswer: matchOption(draft.correctAnswer) }
+  if (draft.type === 'multi_select') return { ...base, options, correctAnswers: [...new Set((draft.correctAnswers || []).map(matchOption))], partialCredit: true }
+  if (draft.type === 'true_false') {
+    const answer = String(draft.correctAnswer ?? '').trim().toLowerCase()
+    return { ...base, options: ['True', 'False'], correctAnswer: answer === 'true' ? 'True' : answer === 'false' ? 'False' : draft.correctAnswer }
+  }
   if (draft.type === 'short_answer') return { ...base, acceptedAnswers: (draft.acceptedAnswers || []).slice(0, 20) }
   return { ...base, rubric: (draft.rubric || []).map((item) => ({ criterion: String(item.criterion || ''), points: Number(item.points) || 1 })) }
 }
