@@ -24,6 +24,14 @@ The frontend uses React and Vite. The Express server handles login, verification
 
 Run `npm run lint`, `npm test`, and `npm run build` to check a release.
 
+## Optional features (all free)
+
+- **Google / GitHub sign-in:** set `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` and/or `GITHUB_CLIENT_ID`/`GITHUB_CLIENT_SECRET`, and register `<origin>/api/auth/oauth/<google|github>/callback` with the provider. Buttons appear automatically.
+- **AI question generation:** install [Ollama](https://ollama.com) on the server, run `ollama pull llama3.2`, and set `OLLAMA_MODEL=llama3.2`. Free, open-source, and runs on your own machine. Mentors review every draft before it is saved. Mentees never use it.
+- **Camera proctoring:** recordings are stored under `RECORDINGS_PATH` (default: a `recordings` folder next to the database). Keep it on a backed-up volume. Face detection runs in the learner's browser with self-hosted MediaPipe; nothing is sent to third parties.
+
+Exam lockdown (strict web mode or camera-required exams) covers the screen, counts strikes on the server (default 3, then auto-submit), supports start and exit passwords, keeps answers on the device while offline, and syncs them when the connection returns.
+
 ## Production
 
 1. Use Node.js 22.12 or later. Install dependencies and build with `npm ci` and `npm run build`.

@@ -46,7 +46,7 @@ export function registerQuestionRoutes(router, db, { questionGenerator = null } 
       return
     }
     if (!questionGenerator) {
-      res.status(503).json({ error: 'AI question generation is not set up on this server. Ask your administrator to install Ollama and set OLLAMA_MODEL.' })
+      res.status(503).json({ error: 'AI question generation is not set up on this server. It was switched off with OLLAMA_DISABLED.' })
       return
     }
     const topic = req.body.topic.trim()

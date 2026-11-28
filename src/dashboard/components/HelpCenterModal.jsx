@@ -29,7 +29,7 @@ const helpTopics = [
   },
 ]
 
-export default function HelpCenterModal({ onClose, onNavigate }) {
+export default function HelpCenterModal({ onClose, onNavigate, onOpenTour }) {
   const [query, setQuery] = useState('')
   const filteredTopics = useMemo(
     () => helpTopics.filter((topic) => `${topic.title} ${topic.description}`.toLowerCase().includes(query.trim().toLowerCase())),
@@ -55,7 +55,15 @@ export default function HelpCenterModal({ onClose, onNavigate }) {
           ))}
           {filteredTopics.length === 0 && <div className="help-empty">No help topics match “{query}”.</div>}
         </div>
-        <div className="help-center-note"><Icon name="alert" size={16} /><span>Questions and assessments are saved in SQLite. Mentee attempts can be opened at <code>#/learner/&lt;mentee-id&gt;</code>.</span></div>
+        <div className="help-center-note">
+          <Icon name="alert" size={16} />
+          <span>Questions and assessments are saved in SQLite. Mentee attempts can be opened at <code>#/learner/&lt;mentee-id&gt;</code>.</span>
+          {onOpenTour && (
+            <button type="button" className="text-button" style={{ marginLeft: 'auto', flexShrink: 0 }} onClick={onOpenTour}>
+              Start workspace tour
+            </button>
+          )}
+        </div>
       </section>
     </div>
   )

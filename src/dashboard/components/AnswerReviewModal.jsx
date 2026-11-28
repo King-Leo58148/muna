@@ -4,6 +4,7 @@ import Icon from '../DashboardIcon'
 import { formatDateTime } from '../format'
 import { QUESTION_TYPE_LABELS } from '../questionTypes'
 import StudentCell from './StudentCell'
+import RecordingPlayer from './RecordingPlayer'
 
 function formatResponse(item) {
   if (Array.isArray(item.response)) return item.response.join(', ')
@@ -57,6 +58,7 @@ export default function AnswerReviewModal({ answer, feedback, error, onFeedbackC
         <div className="modal-heading"><div><p className="eyebrow">SUBMISSION {answer.id}</p><h2 id="answer-modal-title">Review answer</h2></div><button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close" /></button></div>
         <StudentCell name={answer.student} initials={answer.initials} id={formatDateTime(answer.submitted)} />
         <div className="answer-detail"><span>ASSESSMENT</span><strong>{answer.question}</strong></div>
+        {answer.attemptId && <RecordingPlayer attemptId={answer.attemptId} />}
 
         {items.length > 0 ? (
           <div className="review-items-list">

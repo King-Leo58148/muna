@@ -67,8 +67,8 @@ export function createApp({
         defaultSrc: ["'self'"],
         // 'wasm-unsafe-eval' lets the self-hosted face-detection WebAssembly compile; no inline script is allowed.
         scriptSrc: ["'self'", "'wasm-unsafe-eval'"],
-        styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
-        fontSrc: ["'self'", 'https://fonts.gstatic.com'],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        fontSrc: ["'self'"],
         imgSrc: ["'self'", 'data:', 'blob:'],
         mediaSrc: ["'self'", 'blob:'],
         workerSrc: ["'self'", 'blob:'],
@@ -80,6 +80,21 @@ export function createApp({
     } : false,
     strictTransportSecurity: production ? undefined : false,
   }))
+  // Only this site may use the camera and microphone (for proctoring); everything else is off.
+  app.use((req, res, next) => {
+    res.set('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(), payment=(), usb=(), display-capture=()')
+    next()
+  })
+  // Behind a TLS-terminating proxy, never serve the app or accept credentials, answers, or video over plain HTTP.
+  if (production) {
+    app.use((req, res, next) => {
+      if (req.get('x-forwarded-proto') === 'http') {
+        res.redirect(308, `https://${req.get('host')}${req.originalUrl}`)
+        return
+      }
+      next()
+    })
+  }
   app.get('/api/health', (req, res) => {
     db.prepare('SELECT 1').get()
     res.set('Cache-Control', 'no-store').json({ ok: true })

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { X } from '../icons'
 import apiRequest from '../dashboard/services/adminApi'
+import { normalizeInvitationCode } from '../lib/invitationCode'
 
 const FOCUSABLE_SELECTOR = 'button, input, textarea, select, a[href], [tabindex]:not([tabindex="-1"])'
 
@@ -66,7 +67,7 @@ export default function ActionModal({ isOpen, onClose, modalType }) {
 
   const handleModalSubmit = async (e) => {
     e.preventDefault()
-    const code = modalCode.trim()
+    const code = normalizeInvitationCode(modalCode)
     if (!code) return
     setChecking(true)
     setModalStatus(null)
@@ -157,9 +158,9 @@ export default function ActionModal({ isOpen, onClose, modalType }) {
                 type="text"
                 className="clean-input"
                 style={{ width: '100%', marginBottom: '16px' }}
-                placeholder="e.g. BRIGHT-MINDS-2026"
+                placeholder="Paste invitation code or link"
                 value={modalCode}
-                onChange={(e) => setModalCode(e.target.value)}
+                onChange={(e) => { setModalCode(e.target.value); setModalStatus(null) }}
                 autoComplete="off"
               />
               {modalStatus && (
@@ -200,21 +201,29 @@ export default function ActionModal({ isOpen, onClose, modalType }) {
         ) : (
           <>
             <h3 id="modal-heading" style={{ fontSize: '20px', fontWeight: 700, marginBottom: '8px' }}>
-              Mentor Workspace Login
+              Mentor Workspace Portal
             </h3>
             <p style={{ fontSize: '14px', color: 'var(--ink2)', marginBottom: '20px' }}>
-              Organisation admins and mentors manage assessments, question banks, and grading rubrics.
+              Sign in to an existing organisation workspace or create a new workspace for your mentees.
             </p>
-            <div style={{ background: 'var(--field2)', padding: '16px', borderRadius: '8px', fontSize: '13px', color: 'var(--ink2)', marginBottom: '20px' }}>
-              <strong>Phase 0 &amp; 1 Status:</strong> Database authentication is being configured. You can test question authoring in the <strong>Question Studio</strong> section right on this page!
+            <div style={{ display: 'grid', gap: '10px', marginBottom: '20px' }}>
+              <a className="btn btn-primary" href="/login">
+                Log in to your workspace
+              </a>
+              <a className="btn btn-outline" href="/signup">
+                Create a new mentor workspace
+              </a>
+              <a className="btn btn-outline" href="/#/dashboard" onClick={onClose}>
+                Open workspace dashboard
+              </a>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
               <button
                 type="button"
-                className="btn btn-primary"
+                className="btn btn-outline"
                 onClick={onClose}
               >
-                Explore Studio
+                Close
               </button>
             </div>
           </>

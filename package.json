@@ -17,6 +17,8 @@
     "prebuild": "node scripts/copy-mediapipe.js"
   },
   "dependencies": {
+    "@fontsource-variable/plus-jakarta-sans": "^5.3.0",
+    "@fontsource/jetbrains-mono": "^5.3.0",
     "@mediapipe/tasks-vision": "^1.2.3",
     "bcryptjs": "^3.0.3",
     "better-sqlite3": "^13.2.0",

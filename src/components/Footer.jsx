@@ -19,7 +19,7 @@ export default function Footer() {
                 <li><a href="#studio">Question Studio</a></li>
                 <li><a href="#security">Security Model</a></li>
                 <li><a href="#workspaces">Workspaces</a></li>
-                <li><a href="#faq">FAQ</a></li>
+                <li><a href="/faq">FAQ</a></li>
               </ul>
             </div>
 

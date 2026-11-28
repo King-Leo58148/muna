@@ -1,0 +1,330 @@
+/* Locked exam: covers the entire interface until the attempt ends. */
+.exam-lockdown {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  display: flex;
+  flex-direction: column;
+  background: var(--field);
+  color: var(--ink);
+  overflow: hidden;
+}
+
+.lockdown-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 10px 16px;
+  background: var(--night);
+  color: #fff;
+}
+
+.lockdown-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.lockdown-title strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lockdown-badge {
+  padding: 3px 8px;
+  border-radius: var(--radius-full);
+  background: var(--lime);
+  color: var(--night);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.lockdown-timer {
+  font-family: var(--font-mono);
+  font-size: 24px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.lockdown-timer-low {
+  color: #ffb4a8;
+  animation: lockdown-pulse 1s ease-in-out infinite;
+}
+
+@keyframes lockdown-pulse {
+  50% { opacity: 0.55; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lockdown-timer-low { animation: none; }
+}
+
+.lockdown-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.lockdown-strikes {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.lockdown-strikes i {
+  width: 10px;
+  height: 10px;
+  border: 2px solid rgba(255, 255, 255, 0.7);
+  border-radius: 50%;
+}
+
+.lockdown-strikes i.strike-used {
+  border-color: #ff8a7a;
+  background: #ff8a7a;
+}
+
+.lockdown-strikes span {
+  margin-left: 4px;
+}
+
+.lockdown-connection {
+  padding: 3px 8px;
+  border-radius: var(--radius-full);
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.lockdown-offline {
+  background: #ffd9a8;
+  color: var(--night);
+  font-weight: 700;
+}
+
+.lockdown-exit {
+  min-height: 32px;
+  padding: 0 12px;
+}
+
+.lockdown-strike-notice {
+  padding: 10px 16px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.lockdown-body {
+  display: flex;
+  flex: 1;
+  gap: 16px;
+  min-height: 0;
+  padding: 16px;
+  overflow: auto;
+}
+
+.lockdown-content {
+  flex: 1;
+  max-width: 860px;
+  min-width: 0;
+  margin: 0 auto;
+}
+
+.lockdown-camera {
+  position: sticky;
+  top: 0;
+  align-self: flex-start;
+  width: 200px;
+  flex: none;
+  padding: 8px;
+  border: 2px solid var(--support);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.lockdown-camera video {
+  display: block;
+  width: 100%;
+  border-radius: var(--radius-sm);
+  background: #000;
+  transform: scaleX(-1);
+}
+
+.lockdown-camera p {
+  margin: 6px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.lockdown-camera-missing,
+.lockdown-camera-multiple,
+.lockdown-camera-covered {
+  border-color: var(--danger);
+}
+
+.lockdown-camera-missing p,
+.lockdown-camera-multiple p,
+.lockdown-camera-covered p {
+  color: var(--danger);
+}
+
+.lockdown-blocker,
+.lockdown-dialog-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(34, 26, 61, 0.92);
+}
+
+.lockdown-dialog {
+  display: grid;
+  gap: 12px;
+  width: min(440px, 100%);
+  padding: 24px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-lg);
+}
+
+.lockdown-dialog h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.lockdown-dialog p {
+  margin: 0;
+  color: var(--ink2);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.lockdown-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.button-danger {
+  border: 1px solid var(--danger);
+  background: var(--danger);
+  color: #fff;
+}
+
+.button-danger:hover:not(:disabled) {
+  filter: brightness(0.92);
+}
+
+@media (max-width: 720px) {
+  .lockdown-timer { font-size: 20px; }
+  .lockdown-body { flex-direction: column-reverse; padding: 12px; }
+  .lockdown-camera {
+    position: static;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+  }
+  .lockdown-camera video { width: 96px; }
+  .lockdown-camera p { margin: 0; }
+}
+
+/* Briefing camera check */
+.briefing-camera {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 12px;
+}
+
+.briefing-camera video {
+  width: 160px;
+  border-radius: var(--radius-sm);
+  background: #000;
+  transform: scaleX(-1);
+}
+
+/* Results breakdown */
+.result-review {
+  margin: 12px 0 16px;
+}
+
+.result-review h3 {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+
+.result-review ol {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.result-item {
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-left: 4px solid var(--rule-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.result-item.result-correct { border-left-color: var(--support); }
+.result-item.result-partial { border-left-color: var(--accent2); }
+.result-item.result-incorrect { border-left-color: var(--danger); }
+.result-item.result-pending { border-left-color: var(--accent); }
+
+.result-item-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.result-item.result-correct .result-status { color: var(--support); }
+.result-item.result-partial .result-status { color: var(--accent2-text); }
+.result-item.result-incorrect .result-status { color: var(--danger); }
+.result-item.result-pending .result-status { color: var(--accent); }
+
+.result-prompt {
+  margin: 6px 0 4px;
+  font-weight: 600;
+}
+
+.result-answer,
+.result-key {
+  margin: 2px 0;
+  color: var(--ink2);
+  font-size: 13px;
+  border: 0;
+}
+
+.result-answer span,
+.result-key span {
+  font-weight: 700;
+}
+
+.result-note {
+  margin: 8px 0 0;
+  color: var(--ink-muted);
+  font-size: 12px;
+}
+
+/* Submit problems appear right under the Submit button, where the learner is looking. */
+.lockdown-error {
+  margin-top: 12px;
+}

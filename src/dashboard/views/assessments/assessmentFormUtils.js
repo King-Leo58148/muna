@@ -53,6 +53,15 @@ export function newAssessmentForm() {
     securityMode: 'standard',
     requireFullscreen: false,
     sebBrowserExamKey: '',
+    requireCamera: false,
+    recordCamera: false,
+    maxViolations: '3',
+    startPassword: '',
+    exitPassword: '',
+    hasStartPassword: false,
+    hasExitPassword: false,
+    clearStartPassword: false,
+    clearExitPassword: false,
   }
 }
 
@@ -74,7 +83,23 @@ export function assessmentToForm(assessment) {
     securityMode: assessment.securityMode || 'standard',
     requireFullscreen: Boolean(assessment.requireFullscreen),
     sebBrowserExamKey: assessment.sebBrowserExamKey || '',
+    requireCamera: Boolean(assessment.requireCamera),
+    recordCamera: Boolean(assessment.recordCamera),
+    maxViolations: String(assessment.maxViolations ?? 3),
+    startPassword: '',
+    exitPassword: '',
+    hasStartPassword: Boolean(assessment.hasStartPassword),
+    hasExitPassword: Boolean(assessment.hasExitPassword),
+    clearStartPassword: false,
+    clearExitPassword: false,
   }
+}
+
+/** A typed password replaces the stored one, a ticked "remove" clears it, and otherwise it is left unchanged. */
+function passwordField(typed, clear) {
+  if (typed.trim()) return typed.trim()
+  if (clear) return ''
+  return undefined
 }
 
 /** Convert assessment builder form state into the API request payload. */
@@ -95,5 +120,21 @@ export function formToPayload(form) {
     securityMode: form.securityMode,
     requireFullscreen: Boolean(form.requireFullscreen),
     sebBrowserExamKey: form.securityMode === 'seb' ? form.sebBrowserExamKey.trim() : '',
+    requireCamera: Boolean(form.requireCamera || form.recordCamera),
+    recordCamera: Boolean(form.recordCamera),
+    maxViolations: Number(form.maxViolations),
+    startPassword: passwordField(form.startPassword, form.clearStartPassword),
+    exitPassword: passwordField(form.exitPassword, form.clearExitPassword),
   }
+}
+
+/** Client-side checks for the proctoring fields, mirroring the server rules. Returns a message or ''. */
+export function validateProctoringForm(form) {
+  const limit = Number(form.maxViolations)
+  if (!Number.isInteger(limit) || limit < 1 || limit > 10) return 'Strike limit must be a whole number between 1 and 10.'
+  for (const [value, label] of [[form.startPassword, 'Start password'], [form.exitPassword, 'Exit password']]) {
+    const trimmed = value.trim()
+    if (trimmed && (trimmed.length < 4 || trimmed.length > 64)) return `${label} must be 4 to 64 characters.`
+  }
+  return ''
 }

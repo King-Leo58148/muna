@@ -4,6 +4,7 @@ import Input from '../components/ui/Input'
 import Brand from '../components/ui/Brand'
 import SsoButtons from '../components/ui/SsoButtons'
 import apiRequest, { cacheCsrfToken, requestCsrfToken } from '../dashboard/services/adminApi'
+import { normalizeInvitationCode } from '../lib/invitationCode'
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -26,13 +27,6 @@ function validate({ role, name, email, password, organisation, invitationCode, s
     errors.invitationCode = 'Enter the invitation code from your mentor.'
   }
   return errors
-}
-
-/** Accept the code as a full code, or pull the code out of a pasted invitation link. */
-function normalizeInvitationCode(value) {
-  const trimmed = value.trim()
-  const match = trimmed.match(/\/invite\/([^/?#\s]+)/)
-  return match ? decodeURIComponent(match[1]) : trimmed
 }
 
 export default function Signup() {

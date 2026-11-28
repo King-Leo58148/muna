@@ -72,17 +72,41 @@ export class GeneratorError extends Error {
   }
 }
 
+/** Models tried in order when OLLAMA_MODEL is not set: small, free models that handle structured JSON well. */
+const PREFERRED_MODELS = ['qwen2.5', 'llama3.2', 'llama3.1', 'gemma2', 'mistral', 'phi3']
+export const SUGGESTED_MODEL = 'qwen2.5:1.5b'
+
 /**
  * Build a question generator backed by Ollama (https://ollama.com): free, open-source models running on your
- * own machine, so there is no per-token bill. Disabled unless OLLAMA_MODEL or OLLAMA_URL is set.
- * Token use stays low: a compact fixed prompt, schema-constrained JSON output, and a capped output length.
+ * own server, so there is no per-token bill. Works with zero configuration: it finds Ollama on this machine and
+ * uses an installed model (OLLAMA_MODEL pins one). Set OLLAMA_DISABLED=1 to turn the feature off.
  */
 export function createOllamaQuestionGenerator({ env = process.env, fetchImpl = globalThis.fetch } = {}) {
-  if (!env.OLLAMA_MODEL && !env.OLLAMA_URL) return null
+  if (env.OLLAMA_DISABLED === '1') return null
   const baseUrl = (env.OLLAMA_URL || 'http://127.0.0.1:11434').replace(/\/+$/, '')
-  const model = env.OLLAMA_MODEL || 'llama3.2'
+  const notRunning = () => new GeneratorError(
+    `AI question generation needs Ollama on the server. Install it from ollama.com, then run: ollama pull ${SUGGESTED_MODEL}`,
+    503,
+  )
+
+  async function resolveModel() {
+    if (env.OLLAMA_MODEL) return env.OLLAMA_MODEL
+    let tags
+    try {
+      const response = await fetchImpl(`${baseUrl}/api/tags`, { signal: AbortSignal.timeout(5000) })
+      tags = await response.json()
+    } catch {
+      throw notRunning()
+    }
+    const names = (tags.models || []).map((item) => item.name).filter(Boolean)
+    const preferred = PREFERRED_MODELS.map((prefix) => names.find((name) => name.startsWith(prefix))).find(Boolean)
+    const model = preferred || names[0]
+    if (!model) throw new GeneratorError(`Ollama is running but has no models. On the server run: ollama pull ${SUGGESTED_MODEL}`, 503)
+    return model
+  }
 
   return async function generateQuestions({ topic, count, types, difficulty, notes }) {
+    const model = await resolveModel()
     const request = [
       `Topic: ${topic}`,
       `Count: ${count}`,
@@ -114,7 +138,7 @@ export function createOllamaQuestionGenerator({ env = process.env, fetchImpl = g
       if (error.name === 'TimeoutError') {
         throw new GeneratorError('The AI took too long. Ask for fewer questions at a time.', 504)
       }
-      throw new GeneratorError('The AI generator is not running. Start Ollama on the server and try again.', 503)
+      throw notRunning()
     }
     const payload = await response.json().catch(() => ({}))
     if (response.status === 404) {

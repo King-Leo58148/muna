@@ -4,7 +4,7 @@ import { getActiveOrganisationId } from '../services/adminApi'
 import AssessmentCard from './assessments/AssessmentCard'
 import AssessmentModal from './assessments/AssessmentModal'
 import ExtraAttemptModal from './assessments/ExtraAttemptModal'
-import { assessmentToForm, formToPayload, newAssessmentForm } from './assessments/assessmentFormUtils'
+import { assessmentToForm, formToPayload, newAssessmentForm, validateProctoringForm } from './assessments/assessmentFormUtils'
 import './Assessments.css'
 
 /** Manage assessments list, builder modal, extra-attempt overrides, and SEB downloads. */
@@ -62,6 +62,17 @@ export default function Assessments({ dashboard }) {
     if (!form.title.trim()) return setFormError('Add an assessment title.')
     if (form.questionIds.length === 0) return setFormError('Choose at least one question from the question bank.')
     if (form.menteeIds.length === 0) return setFormError('Assign the assessment to at least one mentee.')
+    if (form.timeLimitMinutes !== '' && !(Number.isInteger(Number(form.timeLimitMinutes)) && Number(form.timeLimitMinutes) >= 1 && Number(form.timeLimitMinutes) <= 300)) {
+      return setFormError('Time limit must be a whole number of minutes between 1 and 300.')
+    }
+    if (form.availableFrom && form.availableUntil && new Date(form.availableUntil) <= new Date(form.availableFrom)) {
+      return setFormError('The availability end must be after the start.')
+    }
+    if (form.feedbackPolicy === 'after_deadline' && !form.availableUntil) {
+      return setFormError('Set an availability end date to release feedback after the deadline.')
+    }
+    const proctoringError = validateProctoringForm(form)
+    if (proctoringError) return setFormError(proctoringError)
 
     try {
       const input = formToPayload(form)

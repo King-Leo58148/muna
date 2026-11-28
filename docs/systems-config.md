@@ -1,0 +1,192 @@
+# Muna Systems & Free-Tier Configuration Guide
+
+This guide covers everything required to configure, deploy, and operate Muna reliably before onboarding real mentors and mentees—prioritizing zero-cost / free-tier options.
+
+---
+
+## 1. Architecture & Runtime Overview
+
+Muna runs as a single Node.js + Express process (`server/index.js`) serving both the `/api/*` backend and the compiled Vite frontend (`dist/`):
+
+- **Database**: SQLite (`better-sqlite3`, WAL mode) storing workspaces, users, questions, assessments, attempts, security events, audit logs, and sessions (`muna.sid`).
+- **Camera recordings**: Stored on disk as chunked WebM segments inside `RECORDINGS_PATH` (up to 600 MB per attempt).
+- **Face-presence proctoring**: Self-hosted MediaPipe WASM runtime copied into `public/mediapipe/wasm` during `npm run build` (`scripts/copy-mediapipe.js`). Runs in the learner's browser with zero external API calls.
+- **Background sweep**: Every 30 seconds, `sweepOverdueAttempts` finalizes timed-out attempts from the latest autosaved draft.
+
+> **Important hosting constraint**: Because Muna uses SQLite and local disk storage for recordings, run **one application instance** attached to a **persistent disk/volume**. Serverless platforms or ephemeral free containers (which wipe local disk on sleep/redeploy) will lose database rows and recordings unless backed by persistent storage.
+
+---
+
+## 2. Core Environment Variables (Required)
+
+Run `npm run setup` locally to generate a `.env` with strong random values, or set these in your host's environment settings:
+
+| Variable | Required | Value / Notes |
+| :--- | :--- | :--- |
+| `NODE_ENV` | Production | Set to `production`. Enables strict Helmet CSP, `Secure` session cookies, HTTPS redirect behind proxies, and disables demo seed data. |
+| `SESSION_SECRET` | Always | Random string, **at least 32 characters**. Used to sign `muna.sid` cookies. Never commit or reuse the example placeholder. |
+| `SETUP_CODE` | Always | Private one-time token used on `/#/dashboard` to create the bootstrap admin account (`admin_account`). Keep secret. |
+| `HOST` | Production | `0.0.0.0` when running behind a reverse proxy or inside a container (`127.0.0.1` for local dev). |
+| `PORT` | Optional | Default `3001` (or your hosting platform's injected `PORT`). |
+| `TRUST_PROXY_HOPS` | Behind proxy | Set to `1` when behind Nginx, Caddy, Cloudflare, Render, Railway, or Fly.io so HTTPS redirects, `Secure` cookies, and rate limiting see the real client IP. |
+| `DATABASE_PATH` | Production | Path on a **persistent volume**, e.g. `/var/data/muna/muna.sqlite` (must not be `:memory:` in production). |
+| `RECORDINGS_PATH` | Optional | Defaults to `<dirname(DATABASE_PATH)>/recordings`. Put on the same persistent volume if camera recording is used. |
+
+---
+
+## 3. Production Email Verification (Required in Production)
+
+In development (`NODE_ENV !== 'production'`), Muna shows a clickable verification link right in the UI.  
+In production (`NODE_ENV=production`), `server/index.js` **refuses to start** unless all three email variables are set:
+
+```env
+APP_ORIGIN=https://your-domain.com
+SMTP_URL=smtps://username:password@smtp.provider.com:465
+SMTP_FROM="Muna <verify@your-domain.com>"
+```
+
+### Rules enforced by `server/lib/verificationEmail.js`
+- `APP_ORIGIN` **must** be an `https://` origin with no path (`https://muna.yourdomain.com`).
+- `SMTP_URL` **must** use `smtps://` (port `465`, implicit TLS) or `smtp://` (port `587`, STARTTLS).
+- URL-encode special characters in SMTP usernames/passwords (for example `@` -> `%40`, `+` -> `%2B`).
+
+### Free-Tier SMTP Options
+1. **Brevo (formerly Sendinblue)** — Free tier: **300 emails/day** (no credit card required).
+   - Enable SMTP in Brevo -> **SMTP & API**, create an SMTP key, and use:
+     `SMTP_URL=smtp://<brevo-login>:<url-encoded-smtp-key>@smtp-relay.brevo.com:587`
+2. **Resend** — Free tier: **100 emails/day (3,000/month)**.
+   - Create an API key and use:
+     `SMTP_URL=smtps://resend:<your-api-key>@smtp.resend.com:465`
+   - Requires verifying a sending domain (or using their onboarding sender for testing).
+3. **Gmail + App Password** (small cohorts / pilot only)
+   - Turn on 2-Step Verification on the Google account -> create an **App Password**, then:
+     `SMTP_URL=smtps://<your-gmail>%40gmail.com:<16-char-app-password>@smtp.gmail.com:465`
+   - Subject to Google's daily consumer limits; switch to Brevo/Resend before larger rollouts.
+
+---
+
+## 4. Google OAuth Single Sign-On (Free, Optional)
+
+Muna's Google login button on `/login` and `/signup` appears automatically once both credentials are configured (`server/lib/oauth.js`):
+
+```env
+GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=your-client-secret
+OAUTH_REDIRECT_ORIGIN=https://your-domain.com
+```
+
+### Setup Steps (Google Cloud Console — Free)
+1. Open [Google Cloud Console](https://console.cloud.google.com/) and select or create a project.
+2. Go to **Google Auth Platform / APIs & Services -> OAuth consent screen**:
+   - Choose **External**, fill in App name (`Muna`), support email, and developer contact email.
+   - Add scopes: `openid`, `email`, `profile`.
+   - Under **Audience / Publishing status**, publish the app (or add testers if keeping it in Testing mode).
+3. Go to **Clients / Credentials -> Create Credentials -> OAuth client ID**:
+   - Application type: **Web application**.
+   - **Authorized JavaScript origins**:
+     - Production: `https://your-domain.com`
+     - Local dev: `http://127.0.0.1:5173` (or `http://localhost:5173`)
+   - **Authorized redirect URIs**:
+     - Production: `https://your-domain.com/api/auth/oauth/google/callback`
+     - Local dev: `http://127.0.0.1:5173/api/auth/oauth/google/callback`
+4. Copy the Client ID and Client Secret into `.env`, then restart the server.
+
+> **Tip**: Muna uses PKCE (`S256`) and binds the OAuth state cookie (`muna.oauth`) to the browser. Make sure `OAUTH_REDIRECT_ORIGIN` matches the exact scheme + host + port users visit in their browser.
+
+---
+
+## 5. GitHub OAuth Single Sign-On (Free, Optional)
+
+```env
+GITHUB_CLIENT_ID=your-github-client-id
+GITHUB_CLIENT_SECRET=your-github-client-secret
+```
+
+### Setup Steps (GitHub — Free)
+1. Go to GitHub **Settings -> Developer settings -> OAuth Apps -> New OAuth App**.
+2. Set **Homepage URL** to `https://your-domain.com` (or `http://127.0.0.1:5173` locally).
+3. Set **Authorization callback URL** to `<APP_ORIGIN>/api/auth/oauth/github/callback`.
+4. Copy Client ID and Client Secret into `.env` and restart.
+
+---
+
+## 6. AI Question Generation via Ollama (Free / Self-Hosted, Optional)
+
+Muna's AI question drafting (`server/lib/questionGenerator.js`) connects to **Ollama**, running open-source models locally on your server with **zero API token cost**. Only the mentor's requested topic, difficulty, count, question types, and optional prompt notes are sent—never learner data.
+
+```env
+OLLAMA_MODEL=llama3.2
+OLLAMA_URL=http://127.0.0.1:11434
+```
+
+### Setup Steps
+1. Install Ollama on the server from [ollama.com](https://ollama.com).
+2. Pull a lightweight model:
+   ```bash
+   ollama pull llama3.2
+   ```
+3. Ensure `ollama serve` is running (usually starts automatically as a service on port `11434`).
+4. Set `OLLAMA_MODEL=llama3.2` in `.env` and restart Muna.
+
+> If you skip this section, Muna runs normally; manual question creation and JSON bulk import remain available, and the AI generator button clearly informs mentors that Ollama is not configured.
+
+---
+
+## 7. Free / Low-Cost Hosting Options That Support SQLite + Disk
+
+Because Muna needs a persistent filesystem for SQLite and recordings:
+
+1. **Oracle Cloud Always Free VPS** ($0/month) — Ubuntu VM + Caddy (automatic HTTPS) + Node 22 + systemd.
+2. **Fly.io** (Pay-as-you-go with free allowance / small ~$2–5 volume) — Attach a persistent Fly Volume mounted at `/data` and set `DATABASE_PATH=/data/muna.sqlite`.
+3. **Railway / Render Paid Starter** (~$5–7/month) — Needed for persistent disk/volumes (avoid ephemeral free web dynos for SQLite).
+
+### Example Reverse Proxy (Caddy — Automatic Free HTTPS)
+```caddyfile
+your-domain.com {
+    reverse_proxy 127.0.0.1:3001
+}
+```
+With Caddy forwarding to `127.0.0.1:3001`, set `HOST=127.0.0.1`, `PORT=3001`, `TRUST_PROXY_HOPS=1`, and `APP_ORIGIN=https://your-domain.com`.
+
+---
+
+## 8. Pre-Onboarding Launch Checklist
+
+Run these steps before inviting real mentors and mentees:
+
+1. **Install & build**:
+   ```bash
+   npm ci
+   npm run build
+   ```
+   Confirm `dist/index.html` and `public/mediapipe/wasm/` exist.
+2. **Verify quality gates**:
+   ```bash
+   npm run lint
+   npm test
+   ```
+3. **Start in production**:
+   ```bash
+   NODE_ENV=production npm start
+   ```
+4. **Smoke-test health & pages**:
+   - `GET /api/health` returns `{"ok":true}`.
+   - Open `/` (landing page), `/faq`, `/privacy`, `/login`, and `/signup`.
+5. **Bootstrap first admin & test real signup**:
+   - Open `/#/dashboard` and create the first admin using `SETUP_CODE`.
+   - Create a test mentor via `/signup`, verify the real email arrives via SMTP, click the verification link, and confirm `/o/<slug>` loads the workspace onboarding checklist.
+   - If Google OAuth is configured, test **"Continue with Google"** on `/login`.
+6. **Backups**:
+   - Schedule daily backups of `DATABASE_PATH` (using `sqlite3 <db> ".backup '<backup-path>'"` rather than raw `cp` while WAL is active) and `RECORDINGS_PATH`.
+
+---
+
+## 9. Common Issues & Fixes
+
+| Symptom | Cause | Fix |
+| :--- | :--- | :--- |
+| Server exits on boot: `Set APP_ORIGIN, SMTP_URL, and SMTP_FROM...` | `NODE_ENV=production` without email config | Set all three variables in `.env` / host environment. |
+| `"Continue with Google"` does not appear on `/login` | Missing `GOOGLE_CLIENT_ID` or `GOOGLE_CLIENT_SECRET` | Set both env vars and restart the server. |
+| Google login redirects to `/login#oauth_error=...` (`redirect_uri_mismatch`) | Browser URL doesn't match Google Console callback URI | Set `OAUTH_REDIRECT_ORIGIN` to exact public origin and register `<origin>/api/auth/oauth/google/callback`. |
+| Login loop / CSRF error behind proxy | Missing `TRUST_PROXY_HOPS` or non-HTTPS origin | Set `TRUST_PROXY_HOPS=1` and serve over HTTPS in production. |
+| Forgot admin password | Admin locked out | Stop server, run `npm run reset-admin` with the same `DATABASE_PATH`, restart, and re-run setup at `/#/dashboard` using `SETUP_CODE`. |

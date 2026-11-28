@@ -72,6 +72,7 @@ export default function LockdownShell({
   cameraState,
   faceState,
   videoRef,
+  onEnableCamera,
   fullscreenSupported,
   isFullscreen,
   onRequestFullscreen,
@@ -121,6 +122,9 @@ export default function LockdownShell({
           <aside className={`lockdown-camera lockdown-camera-${faceState}`} aria-label="Camera">
             <video ref={videoRef} muted playsInline autoPlay />
             <p role="status">{cameraState === 'live' ? FACE_COPY[faceState] : 'Camera is off — turn it back on to continue'}</p>
+            {cameraState !== 'live' && cameraState !== 'requesting' && (
+              <button type="button" className="button button-secondary" onClick={onEnableCamera}>Turn camera on</button>
+            )}
           </aside>
         )}
       </div>

@@ -264,3 +264,121 @@
   user-select: none;
   -webkit-user-select: none;
 }
+
+/* Learner Onboarding Guide & Empty State */
+.learner-guide-card {
+  margin: 14px 0 16px;
+  padding: 16px;
+  border: 1px solid #e4e1f6;
+  border-radius: 11px;
+  background: #f8f7ff;
+}
+
+.learner-guide-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.learner-guide-kicker {
+  display: block;
+  color: #5543cc;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 2px;
+}
+
+.learner-guide-head h2 {
+  margin: 0;
+  color: #2c2d41;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.learner-guide-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.learner-guide-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid #eae8f5;
+  border-radius: 9px;
+  background: #fff;
+}
+
+.learner-guide-num {
+  flex: 0 0 auto;
+  display: grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border-radius: 6px;
+  background: #f0edff;
+  color: #5543cc;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.learner-guide-item strong {
+  display: block;
+  margin-bottom: 2px;
+  color: #2f3044;
+  font-size: 11px;
+}
+
+.learner-guide-item p {
+  margin: 0;
+  color: #66697d;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.learner-guide-collapsed {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 10px 0 12px;
+  padding: 8px 12px;
+  border: 1px solid #eceaf6;
+  border-radius: 9px;
+  background: #faf9fe;
+  color: #616478;
+  font-size: 11px;
+}
+
+.learner-empty-state {
+  margin-top: 12px;
+  padding: 24px 18px;
+  border: 1px dashed #d8d5eb;
+  border-radius: 10px;
+  background: #faf9fe;
+  text-align: center;
+}
+
+.learner-empty-state h2 {
+  margin: 0 0 6px;
+  color: #303146;
+  font-size: 15px;
+}
+
+.learner-empty-state p {
+  margin: 0;
+  color: #676a7e;
+  font-size: 12px;
+}
+
+@media (max-width: 640px) {
+  .learner-guide-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -25,7 +25,8 @@ export default function Navbar({ onOpenModal }) {
           <a href="#studio" className="nav-link">Question Studio</a>
           <a href="#security" className="nav-link">Exam security</a>
           <a href="#workspaces" className="nav-link">Workspaces</a>
-          <a href="#faq" className="nav-link">FAQ</a>
+          <a href="/faq" className="nav-link">FAQ</a>
+          <a href="/faq" className="nav-link">FAQ</a>
           <a href="#/dashboard" className="nav-link">Dashboard</a>
         </nav>
 
@@ -63,7 +64,8 @@ export default function Navbar({ onOpenModal }) {
           <a href="#studio" onClick={closeMenu}>Question Studio</a>
           <a href="#security" onClick={closeMenu}>Exam security</a>
           <a href="#workspaces" onClick={closeMenu}>Workspaces</a>
-          <a href="#faq" onClick={closeMenu}>FAQ</a>
+          <a href="/faq" onClick={closeMenu}>FAQ</a>
+          <a href="/faq" onClick={closeMenu}>FAQ</a>
           <a href="#/dashboard" onClick={closeMenu}>Dashboard</a>
           <a href="/login" onClick={closeMenu}>Log in</a>
           <button type="button" onClick={() => { closeMenu(); onOpenModal('join') }}>Join with code</button>

@@ -3,6 +3,7 @@ import Icon from '../DashboardIcon'
 import { formatDateTime } from '../format'
 import apiRequest from '../services/adminApi'
 import StudentCell from './StudentCell'
+import RecordingPlayer from './RecordingPlayer'
 import { securityEventLabel } from '../securityEvents'
 
 
@@ -36,7 +37,10 @@ export default function FlagReviewModal({ flag, note, error, onNoteChange, onClo
 
         {flag.attemptId && (
           <div className="history-list">
-            <strong>Security event timeline ({flag.attemptId}{attemptInfo?.status ? ` · ${attemptInfo.status}` : ''})</strong>
+            <strong>
+              Security event timeline ({flag.attemptId}{attemptInfo?.status ? ` · ${attemptInfo.status}` : ''}
+              {` · ${timeline.filter((ev) => ev.eventType === 'violation_strike').length} strike(s)`})
+            </strong>
             {timeline.length > 0 ? timeline.map((ev) => (
               <div className="review-record" key={ev.id}>
                 <strong>{securityEventLabel(ev.eventType)}</strong>
@@ -46,6 +50,8 @@ export default function FlagReviewModal({ flag, note, error, onNoteChange, onClo
             )) : <p className="builder-empty-hint">No individual browser events recorded for this attempt.</p>}
           </div>
         )}
+
+        {flag.attemptId && <RecordingPlayer attemptId={flag.attemptId} />}
 
         {flag.reviewHistory?.length > 0 && <div className="history-list"><strong>Review history</strong>{flag.reviewHistory.map((entry, index) => <div className="review-record" key={`${entry.createdAt}-${index}`}><strong>{entry.decision}</strong><span>{entry.actor} · {formatDateTime(entry.createdAt)}</span><p>{entry.note}</p></div>)}</div>}
         <label className="form-label review-feedback">Review notes<textarea rows="3" value={note} onChange={(event) => onNoteChange(event.target.value)} placeholder="Record the context or reason for your decision..." /></label>

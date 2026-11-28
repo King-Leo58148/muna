@@ -1,26 +1,34 @@
 import { useState } from 'react'
 import { ArrowRight } from '../icons'
+import apiRequest from '../dashboard/services/adminApi'
+import { normalizeInvitationCode } from '../lib/invitationCode'
 
 export default function JoinBanner() {
   const [joinCode, setJoinCode] = useState('')
+  const [checking, setChecking] = useState(false)
   const [joinStatus, setJoinStatus] = useState(null)
 
-  const handleJoinSubmit = (e) => {
+  const handleJoinSubmit = async (e) => {
     e.preventDefault()
-    if (!joinCode.trim()) return
-
-    if (joinCode.toUpperCase().includes('MUNA') || joinCode.toUpperCase().includes('BRIGHT')) {
+    const token = normalizeInvitationCode(joinCode)
+    if (!token) return
+    setChecking(true)
+    setJoinStatus(null)
+    try {
+      const { invitation } = await apiRequest(`/invitations/${encodeURIComponent(token)}`)
       setJoinStatus({
         valid: true,
-        orgName: 'Bright Minds Academy',
-        slug: 'bright-minds',
-        assessments: 3
+        token,
+        orgName: invitation.organisationName,
+        role: invitation.role,
       })
-    } else {
+    } catch (error) {
       setJoinStatus({
         valid: false,
-        message: 'Invalid or expired invitation code. Please verify with your mentor.'
+        message: error.message || 'Invalid or expired invitation code. Please verify with your mentor.',
       })
+    } finally {
+      setChecking(false)
     }
   }
 
@@ -30,7 +38,7 @@ export default function JoinBanner() {
         <div className="cta-box">
           <h2 id="join-banner-title">Ready to begin an assessment?</h2>
           <p>
-            If your mentor provided an invitation code or organization link, enter it below to access your assigned assessments.
+            If your mentor provided an invitation code or organisation link, enter it below to join your workspace and access assigned assessments.
           </p>
 
           <form onSubmit={handleJoinSubmit} className="code-input-form">
@@ -41,21 +49,24 @@ export default function JoinBanner() {
               id="join-code-input"
               type="text"
               className="code-input"
-              placeholder="e.g. BRIGHT-MINDS-2026"
+              placeholder="Paste invitation code or link"
               value={joinCode}
-              onChange={(e) => setJoinCode(e.target.value)}
+              onChange={(e) => { setJoinCode(e.target.value); setJoinStatus(null) }}
               autoComplete="off"
             />
-            <button type="submit" className="btn btn-white">
-              Verify Code <ArrowRight size={16} />
+            <button type="submit" className="btn btn-white" disabled={checking}>
+              {checking ? 'Checking…' : <>Verify Code <ArrowRight size={16} /></>}
             </button>
           </form>
 
           <div aria-live="polite">
             {joinStatus && (
               joinStatus.valid ? (
-                <div style={{ background: 'rgba(255,255,255,0.15)', padding: '12px 20px', borderRadius: '8px', display: 'inline-block', marginTop: '20px', fontSize: '14px' }}>
-                  ✓ <strong>{joinStatus.orgName}</strong> found! ({joinStatus.assessments} active assessments available).
+                <div style={{ background: 'rgba(255,255,255,0.15)', padding: '14px 20px', borderRadius: '8px', display: 'inline-flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap', justifyContent: 'center', marginTop: '20px', fontSize: '14px' }}>
+                  <span>✓ <strong>{joinStatus.orgName}</strong> found (joining as {joinStatus.role}).</span>
+                  <a className="btn btn-white" href={`/invite/${encodeURIComponent(joinStatus.token)}`}>
+                    Continue to join <ArrowRight size={15} />
+                  </a>
                 </div>
               ) : (
                 <div style={{ background: 'rgba(220, 38, 38, 0.25)', padding: '12px 20px', borderRadius: '8px', display: 'inline-block', marginTop: '20px', fontSize: '14px' }}>

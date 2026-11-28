@@ -63,7 +63,7 @@ export default function AssessmentModal({
             <label className="form-label">Security profile
               <select value={form.securityMode} onChange={(event) => setForm({ ...form, securityMode: event.target.value })}>
                 <option value="standard">Standard web mode (log focus events)</option>
-                <option value="strict_web">Strict web mode (lock &amp; submit on tab switch)</option>
+                <option value="strict_web">Strict web mode (locked screen, strikes, auto-submit)</option>
                 <option value="seb">Safe Exam Browser (SEB required)</option>
               </select>
             </label>
@@ -94,7 +94,43 @@ export default function AssessmentModal({
               <span>Prompt for full-screen mode on start</span>
             </label>
           </div>
-          <p className="assessment-choice-empty">Secure assessment mode logs visibility changes and enforces strict termination server-side, but browser-only controls cannot prevent external devices or OS capture.</p>
+          <fieldset className="assessment-proctoring">
+            <legend>Exam lockdown &amp; proctoring</legend>
+            <div className="assessment-toggles">
+              <label className="checkbox-inline">
+                <input type="checkbox" checked={form.requireCamera || form.recordCamera} onChange={(event) => setForm({ ...form, requireCamera: event.target.checked, recordCamera: event.target.checked && form.recordCamera })} />
+                <span>Require the camera for the whole exam (leaving the frame is a strike)</span>
+              </label>
+              <label className="checkbox-inline">
+                <input type="checkbox" checked={form.recordCamera} onChange={(event) => setForm({ ...form, recordCamera: event.target.checked, requireCamera: event.target.checked || form.requireCamera })} />
+                <span>Record the camera and save it for mentor review</span>
+              </label>
+            </div>
+            <div className="assessment-settings-grid">
+              <label className="form-label">Strike limit before auto-submit
+                <input type="number" min="1" max="10" step="1" value={form.maxViolations} onChange={(event) => setForm({ ...form, maxViolations: event.target.value })} />
+              </label>
+              <label className="form-label">Start password {form.hasStartPassword && <span className="assessment-optional">(set — type to replace)</span>}
+                <input type="text" autoComplete="off" maxLength="64" placeholder={form.hasStartPassword ? '••••••' : 'Optional, 4–64 characters'} value={form.startPassword} onChange={(event) => setForm({ ...form, startPassword: event.target.value })} />
+              </label>
+              {form.hasStartPassword && (
+                <label className="checkbox-inline">
+                  <input type="checkbox" checked={form.clearStartPassword} onChange={(event) => setForm({ ...form, clearStartPassword: event.target.checked })} />
+                  <span>Remove the start password</span>
+                </label>
+              )}
+              <label className="form-label">Exit password {form.hasExitPassword && <span className="assessment-optional">(set — type to replace)</span>}
+                <input type="text" autoComplete="off" maxLength="64" placeholder={form.hasExitPassword ? '••••••' : 'Optional, lets a mentee leave early'} value={form.exitPassword} onChange={(event) => setForm({ ...form, exitPassword: event.target.value })} />
+              </label>
+              {form.hasExitPassword && (
+                <label className="checkbox-inline">
+                  <input type="checkbox" checked={form.clearExitPassword} onChange={(event) => setForm({ ...form, clearExitPassword: event.target.checked })} />
+                  <span>Remove the exit password</span>
+                </label>
+              )}
+            </div>
+          </fieldset>
+          <p className="assessment-choice-empty">Strict web mode and camera-required exams lock the screen. Leaving the page, full screen or the camera view is a strike, and reaching the limit auto-submits. Browser controls can&apos;t stop a second device or a phone camera; recordings and the event log help mentors spot that.</p>
 
           <fieldset className="assessment-choice-group">
             <legend>Choose questions <span>{form.questionIds.length} selected</span></legend>

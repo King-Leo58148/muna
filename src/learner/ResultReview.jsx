@@ -24,7 +24,7 @@ export default function ResultReview({ review }) {
             <p className="result-prompt">{item.prompt}</p>
             <p className="result-answer"><span>Your answer:</span> {item.yourAnswer}</p>
             {item.correctAnswer && (
-              <p className="result-correct"><span>Correct answer:</span> {item.correctAnswer}</p>
+              <p className="result-key"><span>Correct answer:</span> {item.correctAnswer}</p>
             )}
           </li>
         ))}

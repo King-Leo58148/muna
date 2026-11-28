@@ -3,96 +3,130 @@ import Brand from '../components/ui/Brand'
 const LAST_UPDATED = '28 November 2026'
 const CONTACT_EMAIL = 'privacy@muna.example.com'
 
+const SUMMARY_CARDS = [
+  {
+    label: 'Session cookie',
+    value: '1 essential cookie (muna.sid), zero ad trackers',
+  },
+  {
+    label: 'Camera proctoring',
+    value: 'Off by default; face checks run locally in your browser',
+  },
+  {
+    label: 'AI question drafting',
+    value: 'Mentor prompts only — never learner data or answers',
+  },
+]
+
 const SECTIONS = [
   {
+    id: 'about',
     title: '1. About this policy',
     paragraphs: [
-      'Muna is a mentor-led assessment platform. This policy explains what personal information Muna collects, why we collect it, who can see it, and the choices you have.',
-      'It applies to mentors, mentees, and visitors to our application.',
+      'Muna is a mentor-led assessment platform built around isolated organisation workspaces. This policy explains what personal information Muna collects, why we collect it, how optional exam security features work, who can see your data, and the choices you have.',
+      'It applies to workspace owners, administrators, mentors, mentees, and visitors to our web application.',
     ],
   },
   {
+    id: 'collect',
     title: '2. Information we collect',
-    paragraphs: ['We collect only what we need to run assessments:'],
+    paragraphs: ['We collect only the information needed to run workspaces, deliver assessments, and support fair human review:'],
     list: [
-      'Account details: your name and email address. Passwords are stored only as secure hashes, never as plain text.',
-      'Mentee records: the name and email address a mentor enters when inviting a mentee.',
-      'Assessment data: your answers (including any drawings), scores, and mentor feedback.',
-      'Integrity events: when secure mode is on, we record events such as the exam window losing focus, clipboard attempts, or duplicate tabs, with timestamps, so your mentor can review them.',
-      'Session information: an essential session cookie that keeps you signed in.',
+      'Account and authentication details: your name, email address, email verification status, and organisation memberships. When you sign up with a password, it is stored only as a bcrypt hash, never in plain text. If you sign in with Google or GitHub SSO, we store your verified email and provider subject identifier instead of a password.',
+      'Mentee and invitation records: the name, email address, and role entered by an administrator or mentor when creating an invitation or adding a mentee.',
+      'Assessment responses and grading data: your submitted and autosaved answers (including freehand vector drawings), timestamps, scores, rubric evaluations, and mentor feedback.',
+      'Exam security and integrity signals: during an assessment, Muna may record browser lifecycle and integrity events—such as entering or exiting full screen, switching tabs or losing window focus, clipboard copy/paste or context-menu actions, duplicate tabs, second sign-in sessions, connection interruptions, and early proctor exits—together with server timestamps.',
+      'Optional camera proctoring and recordings: when a mentor enables camera proctoring on a specific assessment, Muna uses your webcam locally in your browser to check face presence and covered-lens state and logs resulting integrity events (for example, face missing, multiple faces, or camera stopped). Video and audio chunks (WebM) are recorded and uploaded to the server only if camera recording is explicitly enabled for that assessment.',
+      'Audit and review logs: records of administrative and review actions inside an organisation, such as review decisions, extra-attempt grants, member role changes, and CSV result exports.',
     ],
   },
   {
+    id: 'use',
     title: '3. How we use your information',
     list: [
-      'To create and secure your account.',
-      'To deliver assessments, count attempts, run timers, and save your answers.',
-      'To let mentors grade work and give feedback.',
-      'To help mentors review possible integrity concerns fairly. Integrity events are signals for human review, not automatic verdicts.',
-      'To keep Muna secure and working properly.',
+      'To create accounts, verify email addresses, authenticate sessions, and enforce organisation boundaries.',
+      'To deliver assessments, enforce server-authoritative timers and attempt limits, autosave progress, and release scores and feedback according to mentor settings.',
+      'To enable mentors to grade theory and drawing responses and maintain auditable review histories.',
+      'To surface integrity events and optional exam recordings for human mentor review—security signals are never used as silent, unreviewable judgements.',
+      'To protect against abuse through rate limiting, CSRF verification, and server-side Safe Exam Browser validation.',
     ],
   },
   {
+    id: 'sharing',
     title: '4. Who can see your information',
     paragraphs: [
-      'Mentors in your organisation can see your submissions, scores, and integrity events. Administrators can see account and workspace data needed to run the service.',
-      'We do not sell your personal information, and we do not use it for advertising.',
+      'Organisations in Muna are tenant-isolated. Only authorised owners, administrators, and mentors in your organisation can view your submissions, scores, integrity timelines, audit entries, and any recorded exam video.',
+      'We do not sell your personal information, share it with data brokers, or use it for advertising.',
     ],
   },
   {
-    title: '5. Cookies',
+    id: 'storage',
+    title: '5. Cookies and browser storage',
     paragraphs: [
-      'Muna uses one essential session cookie (muna.sid) to keep you signed in. It is HttpOnly and uses strict same-site settings to protect your account. We do not use advertising or tracking cookies.',
+      'Muna uses one essential session cookie (muna.sid) to keep you signed in across requests. It is HttpOnly, uses strict same-site protection (SameSite=Strict), and is marked Secure in production. We do not use advertising or analytics tracking cookies.',
+      'To protect your exam work if your internet connection drops, Muna temporarily stores in-progress answer drafts and unsent integrity event queues in your browser’s localStorage (under muna-draft: and muna-events: keys), and buffers pending recording chunks in IndexedDB (muna-proctoring) until they upload cleanly.',
     ],
   },
   {
-    title: '6. Third-party services',
-    paragraphs: [
-      'Our pages load fonts from Google Fonts. When you visit, your browser may send technical information, such as your IP address, to Google. Their own privacy policy governs that data.',
-      'If your workspace uses optional single sign-on (such as Google or Microsoft) or Safe Exam Browser, those services are governed by their respective policies.',
+    id: 'third-party',
+    title: '6. Third-party and optional services',
+    list: [
+      'Google Fonts: our pages load typefaces from Google Fonts, which receives standard web request metadata such as your IP address under Google’s privacy policy.',
+      'Single Sign-On (Google or GitHub): if enabled by your deployment and chosen by you at login or signup, authentication redirects through Google or GitHub using PKCE to verify your identity and email address.',
+      'AI question generation (mentor authoring only): if an administrator configures Ollama (a self-hosted model runner) for question drafting, only the mentor’s chosen topic, difficulty, question count, question types, and prompt notes are sent. Learner personal information, answers, and recordings are never sent to AI models.',
+      'Safe Exam Browser (SEB): when a mentor requires SEB for an assessment, you use the SEB client to load the exam and Muna verifies SEB request headers on the server.',
+      'Email delivery (SMTP): in production, verification links are sent via the deployment’s configured SMTP mail provider.',
     ],
   },
   {
+    id: 'retention',
     title: '7. How long we keep your information',
     paragraphs: [
-      'We keep account, assessment, and audit data for as long as your organisation uses Muna, and remove or anonymise it when the workspace is closed or upon a verified deletion request, unless the law requires otherwise. You can ask us to delete your data at any time (see section 9).',
+      'Account profiles, assessment submissions, integrity logs, audit logs, and any exam recordings are stored in your deployment’s database and recording storage for as long as your organisation uses Muna, and are removed or anonymised when the organisation workspace is closed or upon a verified deletion request, unless applicable law requires longer retention.',
+      'Session records expire automatically (8 hours by default), and local browser drafts are cleared once an attempt is finalised and synced.',
     ],
   },
   {
+    id: 'security',
     title: '8. How we protect your information',
     list: [
-      'Passwords are hashed before storage.',
-      'Sign-in attempts are rate-limited.',
-      'Sessions use protected cookies, and requests are checked against forgery.',
-      'Admin actions are authorised on the server, and answer keys are never sent to your browser.',
+      'Passwords are hashed with bcrypt before storage, and verification/invitation tokens are hashed before persistence.',
+      'Authentication and invitation routes are rate-limited to protect against brute-force attempts.',
+      'State-changing requests require CSRF tokens paired with protected session cookies.',
+      'Access controls and tenant isolation are enforced on the server, and answer keys are never sent to the browser while attempts remain.',
+      'Face-presence detection runs locally on your device using a self-hosted MediaPipe model rather than streaming frames to an external vision service.',
     ],
     paragraphs: [
-      'No system is perfectly secure, but we work to protect your information and to be honest about the limits of what we can guarantee.',
+      'No software system can guarantee absolute security, so we design Muna around layered server controls and transparent disclosure of browser-level limits.',
     ],
   },
   {
+    id: 'rights',
     title: '9. Your rights',
     paragraphs: [
-      'You can ask to see the personal information we hold about you, correct it, or have it deleted. You may also object to how it is used.',
-      'If you are in Ghana, you also have rights under the Data Protection Act, 2012 (Act 843), and you can complain to the Data Protection Commission.',
-      `To make a request, contact your organisation administrator or email ${CONTACT_EMAIL}.`,
+      'You may request access to the personal information held about you, ask to correct inaccurate details, or request deletion of your account and assessment records where permitted.',
+      'If you are in Ghana, you also have rights under the Data Protection Act, 2012 (Act 843), including the right to lodge a complaint with the Data Protection Commission.',
+      `To exercise your rights, contact your organisation administrator or email ${CONTACT_EMAIL}.`,
     ],
   },
   {
+    id: 'children',
     title: '10. Children and young learners',
     paragraphs: [
-      'Mentees may be under 18. Organisations that invite young learners are responsible for getting any consent required from parents or guardians before adding them to Muna.',
+      'Mentees may include learners under 18. Organisations that invite young learners are responsible for obtaining any consent required from parents, guardians, or schools before adding them to a Muna workspace.',
     ],
   },
   {
+    id: 'changes',
     title: '11. Changes to this policy',
     paragraphs: [
-      'If we change this policy, we will update the date at the top of this page. For significant changes, we will also tell you in the app or by email.',
+      'When we update this policy to reflect new capabilities or legal requirements, we update the date at the top of this page. For material changes, organisations and users will also be notified in the app or by email.',
     ],
   },
   {
+    id: 'contact',
     title: '12. Contact us',
-    paragraphs: [`Questions about this policy? Email ${CONTACT_EMAIL} or reach out to your organisation administrator.`],
+    paragraphs: [`Questions or privacy requests? Contact your organisation administrator or email ${CONTACT_EMAIL}.`],
   },
 ]
 
@@ -102,7 +136,10 @@ export default function PrivacyPolicy() {
       <header className="legal-header">
         <div className="legal-header-inner">
           <Brand />
-          <a className="btn btn-outline" href="/">Back to home</a>
+          <div className="legal-header-actions">
+            <a className="nav-link" href="/faq">FAQ</a>
+            <a className="btn btn-outline" href="/">Back to home</a>
+          </div>
         </div>
       </header>
 
@@ -111,8 +148,23 @@ export default function PrivacyPolicy() {
         <h1>Privacy Policy</h1>
         <p className="legal-updated">Last updated: {LAST_UPDATED}</p>
 
-        {SECTIONS.map(({ title, paragraphs = [], list = [] }) => (
-          <section key={title} className="legal-section">
+        <div className="legal-summary-grid" aria-label="Privacy highlights">
+          {SUMMARY_CARDS.map((card) => (
+            <div key={card.label} className="legal-summary-card">
+              <span>{card.label}</span>
+              <strong>{card.value}</strong>
+            </div>
+          ))}
+        </div>
+
+        <nav className="legal-toc" aria-label="Policy sections">
+          {SECTIONS.map(({ id, title }) => (
+            <a key={id} href={`#${id}`}>{title}</a>
+          ))}
+        </nav>
+
+        {SECTIONS.map(({ id, title, paragraphs = [], list = [] }) => (
+          <section key={id} id={id} className="legal-section">
             <h2>{title}</h2>
             {paragraphs.map((text) => (
               <p key={text}>{text}</p>

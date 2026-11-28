@@ -10,6 +10,13 @@ export const SECURITY_EVENT_LABELS = {
   context_menu: 'Right-click menu attempted',
   multiple_tabs: 'Assessment open in another tab',
   session_mismatch: 'Attempt used from a second sign-in session',
+  face_missing: 'Left the camera view (or camera covered)',
+  multiple_faces: 'More than one person on camera',
+  camera_stopped: 'Camera turned off',
+  connection_lost: 'Internet connection lost',
+  connection_restored: 'Internet connection restored',
+  proctor_exit: 'Left the exam with the exit password',
+  violation_strike: 'Strike counted',
 }
 
 export function securityEventLabel(eventType) {

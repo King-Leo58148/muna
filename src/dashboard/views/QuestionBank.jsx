@@ -1,12 +1,15 @@
 import { useMemo, useState } from 'react'
 import Icon from '../DashboardIcon'
 import PaginationBar from '../components/PaginationBar'
+import AiGenerateModal from '../components/AiGenerateModal'
 import { QUESTION_TYPE_LABELS, QUESTION_TYPE_OPTIONS, summarizeAnswerKey } from '../questionTypes'
 
 // Receives the `dashboard` context bag from AdminDashboard.jsx.
 export default function QuestionBank({ dashboard }) {
   const { questions, pagination, goToPage, search, openQuestionModal, downloadTemplate, handleQuestionUpload, uploadMessage, uploadError, fileInput, editQuestion, deleteQuestion } = dashboard
   const [typeFilter, setTypeFilter] = useState('All types')
+  const [aiOpen, setAiOpen] = useState(false)
+  const [aiMessage, setAiMessage] = useState('')
 
   const filteredQuestions = useMemo(() => questions.filter((question) => {
     const type = question.type || 'mcq'
@@ -20,10 +23,11 @@ export default function QuestionBank({ dashboard }) {
     <>
       <div className="welcome-row">
         <div><p className="eyebrow">CONTENT</p><h1>Question bank</h1><p className="subheading">Create, organize, and upload interactive assessment questions.</p></div>
-        <div className="button-row"><button className="button button-secondary" onClick={downloadTemplate}><Icon name="file" size={17} /> Download template</button><button className="button button-primary" onClick={openQuestionModal}><Icon name="plus" size={17} /> Add question</button></div>
+        <div className="button-row"><button className="button button-secondary" onClick={() => { setAiMessage(''); setAiOpen(true) }}><Icon name="plus" size={17} /> Generate with AI</button><button className="button button-secondary" onClick={downloadTemplate}><Icon name="file" size={17} /> Download template</button><button className="button button-primary" onClick={openQuestionModal}><Icon name="plus" size={17} /> Add question</button></div>
       </div>
       <section className="panel question-panel">
         <div className="upload-box"><span className="upload-icon"><Icon name="upload" size={21} /></span><div className="upload-copy"><strong>Upload questions</strong><p>Import a JSON file (MCQ, multi-select, true/false, short answer, theory, or drawing) to your bank.</p></div><input ref={fileInput} className="visually-hidden" type="file" accept=".json,application/json" onChange={handleQuestionUpload} /><button className="button button-secondary" onClick={() => fileInput.current && fileInput.current.click()}><Icon name="upload" size={16} /> Choose JSON file</button></div>
+        {aiMessage && <p className="inline-message success-message" role="status">{aiMessage}</p>}
         {uploadMessage && <p className="inline-message success-message" role="status">{uploadMessage}</p>}
         {uploadError && <p className="inline-message error-message" role="alert">{uploadError}</p>}
         <div className="panel-heading question-list-heading">
@@ -54,6 +58,15 @@ export default function QuestionBank({ dashboard }) {
         </tbody></table></div>
         <PaginationBar pagination={pagination?.questions} onPageChange={(page) => goToPage('questions', page)} />
       </section>
+      {aiOpen && (
+        <AiGenerateModal
+          onClose={() => setAiOpen(false)}
+          onAdded={(added) => {
+            setAiMessage(`${added} AI-generated question${added === 1 ? '' : 's'} added to your bank.`)
+            goToPage('questions', 1)
+          }}
+        />
+      )}
     </>
   )
 }

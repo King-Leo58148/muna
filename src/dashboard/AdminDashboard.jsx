@@ -10,6 +10,7 @@ import FlagReviewModal from './components/FlagReviewModal'
 import HelpCenterModal from './components/HelpCenterModal'
 import QuestionModal from './components/QuestionModal'
 import VerificationRequiredScreen from './components/VerificationRequiredScreen'
+import WorkspaceTourModal from './components/WorkspaceTourModal'
 import { useDashboardWorkspace } from './hooks/useDashboardWorkspace'
 import './Dashboard.css'
 
@@ -20,6 +21,7 @@ export default function AdminDashboard({ orgSlug = '' }) {
   const [search, setSearch] = useState('')
   const [answerFilter, setAnswerFilter] = useState('All submissions')
   const [helpOpen, setHelpOpen] = useState(false)
+  const [tourOpen, setTourOpen] = useState(false)
   const fileInput = useRef(null)
 
   useEffect(() => {
@@ -29,6 +31,7 @@ export default function AdminDashboard({ orgSlug = '' }) {
       ws.setSelectedAnswer(null)
       ws.setSelectedFlag(null)
       setHelpOpen(false)
+      setTourOpen(false)
     }
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
@@ -48,6 +51,7 @@ export default function AdminDashboard({ orgSlug = '' }) {
     assessments: ws.assessments,
     mentees: ws.mentees,
     admin: ws.admin,
+    activeOrg: ws.activeOrg,
     members: ws.members,
     invitations: ws.invitations,
     pagination: ws.pagination,
@@ -59,6 +63,7 @@ export default function AdminDashboard({ orgSlug = '' }) {
     activeInvites: ws.activeInvites,
     navigate,
     openQuestionModal: ws.openQuestionModal,
+    openTour: () => setTourOpen(true),
     selectAnswer: ws.selectAnswer,
     downloadTemplate: ws.downloadTemplate,
     handleQuestionUpload: ws.handleQuestionUpload,
@@ -153,7 +158,8 @@ export default function AdminDashboard({ orgSlug = '' }) {
       {ws.questionModalOpen && <QuestionModal question={ws.newQuestion} editing={Boolean(ws.editingQuestionId)} onQuestionChange={ws.setNewQuestion} error={ws.uploadError} onClose={() => { ws.setQuestionModalOpen(false); ws.setEditingQuestionId(null) }} onSubmit={ws.addQuestion} />}
       {ws.selectedAnswer && <AnswerReviewModal answer={ws.selectedAnswer} feedback={ws.answerFeedback} error={ws.answerReviewError} onFeedbackChange={(feedback) => { ws.setAnswerFeedback(feedback); ws.setAnswerReviewError('') }} onClose={() => ws.setSelectedAnswer(null)} onReview={(decision, itemGrades) => ws.markAnswerReviewed(ws.selectedAnswer.id, decision, ws.answerFeedback, itemGrades)} />}
       {ws.selectedFlag && <FlagReviewModal flag={ws.selectedFlag} note={ws.flagReviewNote} error={ws.flagReviewError} onNoteChange={(note) => { ws.setFlagReviewNote(note); ws.setFlagReviewError('') }} onClose={() => ws.setSelectedFlag(null)} onReview={(decision) => ws.markFlagReviewed(ws.selectedFlag.id, decision)} />}
-      {helpOpen && <HelpCenterModal onClose={() => setHelpOpen(false)} onNavigate={navigate} />}
+      {helpOpen && <HelpCenterModal onClose={() => setHelpOpen(false)} onNavigate={navigate} onOpenTour={() => { setHelpOpen(false); setTourOpen(true) }} />}
+      {tourOpen && <WorkspaceTourModal onClose={() => setTourOpen(false)} onNavigate={navigate} />}
     </div>
   )
 }

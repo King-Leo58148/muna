@@ -201,7 +201,21 @@ test('AI question generation validates requests, returns only valid drafts, and 
 
 test('the free Ollama generator sends a schema-constrained request and explains setup problems', async () => {
   const { createOllamaQuestionGenerator } = await import('../lib/questionGenerator.js')
-  assert.equal(createOllamaQuestionGenerator({ env: {} }), null, 'disabled until configured')
+  assert.equal(createOllamaQuestionGenerator({ env: { OLLAMA_DISABLED: '1' } }), null, 'can be switched off')
+  // Zero-config: discovers an installed model, preferring ones that handle JSON well
+  let chatBody
+  const auto = createOllamaQuestionGenerator({
+    env: {},
+    fetchImpl: async (url, init) => {
+      if (String(url).endsWith('/api/tags')) return new Response(JSON.stringify({ models: [{ name: 'tinyllama:latest' }, { name: 'qwen2.5:1.5b' }] }))
+      chatBody = JSON.parse(init.body)
+      return new Response(JSON.stringify({ message: { content: '{"questions":[]}' } }))
+    },
+  })
+  await auto({ topic: 'x', count: 1, types: ['mcq'], difficulty: 'Easy' })
+  assert.equal(chatBody.model, 'qwen2.5:1.5b')
+  const empty = createOllamaQuestionGenerator({ env: {}, fetchImpl: async () => new Response('{"models":[]}') })
+  await assert.rejects(empty({ topic: 'x', count: 1, types: ['mcq'], difficulty: 'Easy' }), /no models/)
   let sent
   const ok = createOllamaQuestionGenerator({
     env: { OLLAMA_MODEL: 'llama3.2' },
@@ -219,5 +233,5 @@ test('the free Ollama generator sends a schema-constrained request and explains 
   const missingModel = createOllamaQuestionGenerator({ env: { OLLAMA_MODEL: 'llama3.2' }, fetchImpl: async () => new Response('{"error":"model not found"}', { status: 404 }) })
   await assert.rejects(missingModel({ topic: 'x', count: 1, types: ['mcq'], difficulty: 'Easy' }), /ollama pull llama3\.2/)
   const offline = createOllamaQuestionGenerator({ env: { OLLAMA_URL: 'http://127.0.0.1:9' }, fetchImpl: async () => { throw new TypeError('fetch failed') } })
-  await assert.rejects(offline({ topic: 'x', count: 1, types: ['mcq'], difficulty: 'Easy' }), /not running/)
+  await assert.rejects(offline({ topic: 'x', count: 1, types: ['mcq'], difficulty: 'Easy' }), /needs Ollama/)
 })

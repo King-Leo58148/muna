@@ -1,5 +1,14 @@
 import { formatDateTime } from '../dashboard/format'
 import { FEEDBACK_POLICY_COPY } from './learnerUtils'
+import ResultReview from './ResultReview'
+
+const CAMERA_COPY = {
+  off: 'Camera is off',
+  requesting: 'Waiting for camera permission…',
+  live: 'Camera is on',
+  denied: 'Camera access was blocked. Allow it in your browser settings (the camera icon in the address bar), then try again.',
+  error: 'No working camera was found. Connect a camera and try again.',
+}
 
 export default function LearnerBriefing({
   selected,
@@ -8,8 +17,26 @@ export default function LearnerBriefing({
   fullscreenSupported,
   result,
   starting,
+  canAttempt = true,
+  startPassword = '',
+  startPasswordError = '',
+  onStartPasswordChange,
+  cameraState = 'off',
+  onEnableCamera,
+  cameraPreviewRef,
   onStart,
 }) {
+  const attemptsLeft = selected.attemptCount < selected.maxAttempts
+  const cameraReady = !selected.requireCamera || cameraState === 'live'
+  const blockedReason = !canAttempt
+    ? 'Only the assigned mentee can start this assessment.'
+    : selected.availabilityState === 'upcoming'
+      ? 'This assessment has not opened yet.'
+      : selected.availabilityState === 'closed'
+        ? 'This assessment has closed.'
+        : !attemptsLeft
+          ? 'You have used all your attempts.'
+          : ''
   return (
     <div className="learner-briefing">
       {selected.description && <p className="assessment-description">{selected.description}</p>}
@@ -33,10 +60,13 @@ export default function LearnerBriefing({
         <div><dt>Security mode</dt><dd>
           {selected.securityMode === 'seb'
             ? 'Safe Exam Browser (SEB required)'
-            : selected.securityMode === 'strict_web'
-              ? 'Strict web mode (locks on tab switch)'
+            : selected.lockdown
+              ? `Locked exam · ${selected.maxViolations} strikes and it auto-submits`
               : 'Standard web mode'}
         </dd></div>
+        {selected.requireCamera && (
+          <div><dt>Camera</dt><dd>{selected.recordCamera ? 'Required and recorded for your mentor' : 'Required throughout'}</dd></div>
+        )}
         <div><dt>Readiness</dt><dd>
           {selected.securityMode === 'seb'
             ? (sebStatus?.sebVerified
@@ -50,8 +80,8 @@ export default function LearnerBriefing({
         Starting an assessment consumes <strong>1 attempt</strong>. Your answers autosave as you work, and refreshing resumes an active attempt.{' '}
         {selected.securityMode === 'seb'
           ? 'Open the .seb configuration file in Safe Exam Browser to start. Contact your mentor if you need an accessibility accommodation or fallback.'
-          : selected.securityMode === 'strict_web'
-            ? 'Under strict web mode, switching tabs or leaving the page will lock and submit your last saved answers for mentor review. Copy, paste and right-click are disabled.'
+          : selected.lockdown
+            ? `Once you start, the exam fills your screen. Leaving the page or full screen${selected.requireCamera ? ', moving out of the camera view, or turning the camera off' : ''} gives you a strike; at ${selected.maxViolations} strikes your saved answers are submitted automatically. Copy, paste and right-click are disabled. If your internet drops, keep working — answers save on this device and sync when you reconnect.`
             : 'Tab switches, paste actions and use of the attempt from another tab or device are logged with server timestamps for mentor review.'}
         {selected.navigationMode === 'sequential' && ' Questions appear one at a time and each answer locks when you continue.'}
       </p>
@@ -71,13 +101,17 @@ export default function LearnerBriefing({
         <div className={`learner-receipt ${result.status === 'terminated_focus_lost' ? 'learner-terminated' : ''}`} role="status">
           <strong>
             {result.status === 'terminated_focus_lost'
-              ? 'Attempt terminated — focus lost'
+              ? (result.terminationReason === 'violation_limit' ? 'Exam auto-submitted — strike limit reached' : 'Attempt terminated — focus lost')
               : 'Attempt submitted'}
           </strong>
           <span>Submitted: {formatDateTime(result.submittedAt)} · Attempt {result.attemptCount} of {result.maxAttempts}</span>
           {result.status === 'terminated_focus_lost' && (
-            <span>Your last server-acknowledged answers were saved and logged for mentor review.</span>
+            <span>Your last saved answers were submitted and the reason was logged for mentor review.</span>
           )}
+          {result.terminationReason === 'proctor_exit' && (
+            <span>You left the exam with the exit password; your saved answers were submitted.</span>
+          )}
+          {result.status === 'expired' && <span>Time ran out, so your saved answers were submitted automatically.</span>}
           <span>
             {result.resultsVisible
               ? `Score: ${result.score}${result.needsManualGrading ? ' (pending mentor review for manual items)' : ''}`
@@ -85,6 +119,7 @@ export default function LearnerBriefing({
           </span>
         </div>
       )}
+      {result && <ResultReview review={result.review} />}
 
       {!result && selected.latestSubmission && (
         <div className={`learner-receipt ${selected.latestSubmission.status === 'terminated_focus_lost' ? 'learner-terminated' : ''}`}>
@@ -101,14 +136,51 @@ export default function LearnerBriefing({
           </span>
         </div>
       )}
+      {!result && <ResultReview review={selected.latestSubmission?.review} />}
+
+      {canAttempt && attemptsLeft && selected.availabilityState === 'open' && selected.requireCamera && (
+        <div className="briefing-camera">
+          <video ref={cameraPreviewRef} muted playsInline autoPlay hidden={cameraState !== 'live'} />
+          <div>
+            <p className={cameraState === 'denied' || cameraState === 'error' ? 'form-error' : 'form-hint'} role="status">{CAMERA_COPY[cameraState]}</p>
+            {cameraState !== 'live' && (
+              <button type="button" className="button button-secondary" onClick={onEnableCamera} disabled={cameraState === 'requesting'}>
+                Turn on camera
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {canAttempt && attemptsLeft && selected.availabilityState === 'open' && selected.requiresStartPassword && (
+        <div className={`form-field${startPasswordError ? ' form-field-invalid' : ''}`}>
+          <label className="form-label" htmlFor="start-password">Start password</label>
+          <input
+            id="start-password"
+            className="form-input"
+            type="password"
+            autoComplete="off"
+            value={startPassword}
+            aria-invalid={startPasswordError ? 'true' : undefined}
+            aria-describedby={startPasswordError ? 'start-password-error' : 'start-password-hint'}
+            onChange={(event) => onStartPasswordChange?.(event.target.value)}
+            onKeyDown={(event) => { if (event.key === 'Enter') onStart() }}
+          />
+          {startPasswordError
+            ? <p className="form-error" id="start-password-error" role="alert">{startPasswordError}</p>
+            : <p className="form-hint" id="start-password-hint">Your mentor gives you this password when the exam begins.</p>}
+        </div>
+      )}
+
+      {blockedReason && <p className="form-hint" role="note">{blockedReason}</p>}
 
       <button
         type="button"
         className="button button-primary"
-        disabled={starting || selected.availabilityState !== 'open' || selected.attemptCount >= selected.maxAttempts}
+        disabled={starting || Boolean(blockedReason) || !cameraReady}
         onClick={onStart}
       >
-        {starting ? 'Starting attempt…' : 'Start attempt (uses 1 attempt)'}
+        {starting ? 'Starting attempt…' : selected.lockdown ? 'Start locked exam (uses 1 attempt)' : 'Start attempt (uses 1 attempt)'}
       </button>
     </div>
   )

@@ -50,7 +50,7 @@ function nextSegment(attemptId) {
 /**
  * Camera proctoring for an exam: keeps the camera on, watches for the learner leaving the frame,
  * and records low-bitrate video in chunks. `onViolation(eventType, detail)` reports integrity events;
- * `onChunk(seq, blob)` receives recording chunks to upload or queue.
+ * `onChunk(seq, blob, attemptId)` receives recording chunks to upload or queue.
  */
 export default function useProctoring({ attemptId, enabled, record, onViolation, onChunk }) {
   const [cameraState, setCameraState] = useState('off') // off | requesting | live | denied | error
@@ -144,7 +144,7 @@ export default function useProctoring({ attemptId, enabled, record, onViolation,
       if (!video || video.readyState < 2) return
       const now = performance.now()
       let faces = null
-      let covered = false
+      let covered
       try {
         context.drawImage(video, 0, 0, canvas.width, canvas.height)
         const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data
@@ -213,7 +213,8 @@ export default function useProctoring({ attemptId, enabled, record, onViolation,
     let index = 0
     recorder.ondataavailable = (event) => {
       if (event.data?.size > 0 && index < 9999) {
-        onChunkRef.current?.(segment * 10000 + index, event.data)
+        // Pass the attempt explicitly: the final chunk arrives after the exam UI has already closed.
+        onChunkRef.current?.(segment * 10000 + index, event.data, attemptId)
         index += 1
       }
     }

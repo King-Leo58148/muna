@@ -1,24 +1,44 @@
 import Brand from './components/ui/Brand'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import LearnerBriefing from './learner/LearnerBriefing'
+import LearnerOnboarding from './learner/LearnerOnboarding'
 import LearnerRunner from './learner/LearnerRunner'
+import LockdownShell from './learner/LockdownShell'
+import useProctoring from './learner/useProctoring'
+import {
+  clearLocalAttempt,
+  deleteChunk,
+  loadLocalDraft,
+  pendingChunks,
+  queueEvent,
+  saveLocalDraft,
+  storeChunk,
+  takeQueuedEvents,
+} from './learner/offlineStore'
 import { clearCsrfTokenCache, requestCsrfToken } from './dashboard/services/adminApi'
 import './dashboard/Dashboard.css'
+import './learner/lockdown.css'
 
 /** Policies under which clipboard and context-menu use is blocked rather than only logged. */
 const LOCKDOWN_MODES = ['strict_web', 'seb']
+const OFFLINE = { response: { ok: false, status: 0 }, payload: { offline: true, error: 'You are offline. Your answers are saved on this device and will sync when you reconnect.' } }
 
-/** Send a CSRF-protected learner write, refreshing the token once if the session rotated it. */
-async function learnerWrite(path, { method = 'POST', body, keepalive = false } = {}) {
+/** Send a CSRF-protected learner write, refreshing the token once if the session rotated it. Never throws. */
+async function learnerWrite(path, { method = 'POST', body, rawBody, contentType = 'application/json', keepalive = false } = {}) {
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    const { csrfToken } = await requestCsrfToken()
-    const response = await fetch(path, {
-      method,
-      credentials: 'same-origin',
-      keepalive,
-      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
-      body: JSON.stringify(body),
-    })
+    let response
+    try {
+      const { csrfToken } = await requestCsrfToken()
+      response = await fetch(path, {
+        method,
+        credentials: 'same-origin',
+        keepalive,
+        headers: { 'Content-Type': contentType, 'X-CSRF-Token': csrfToken },
+        body: rawBody ?? JSON.stringify(body),
+      })
+    } catch {
+      return OFFLINE
+    }
     const payload = await response.json().catch(() => ({}))
     if (response.status === 403 && attempt === 0 && /session token/i.test(payload.error || '')) {
       clearCsrfTokenCache()
@@ -26,12 +46,21 @@ async function learnerWrite(path, { method = 'POST', body, keepalive = false } =
     }
     return { response, payload }
   }
-  return { response: { ok: false, status: 403 }, payload: { error: 'Your session expired. Refresh the page and try again.' } }
+  return { response: { ok: false, status: 403 }, payload: { error: 'Your session expired. Refresh the page and sign in again.' } }
+}
+
+const STRIKE_REASONS = {
+  visibility_hidden: 'you left the exam page',
+  fullscreen_exited: 'you left full screen',
+  face_missing: 'your face was not visible on camera',
+  multiple_faces: 'more than one person was on camera',
+  camera_stopped: 'the camera was turned off',
 }
 
 export default function LearnerAssessment({ initialMenteeId, initialAssessmentId }) {
-  const [menteeId, setMenteeId] = useState(initialMenteeId)
+  const [menteeId, setMenteeId] = useState(initialMenteeId || '')
   const [assessments, setAssessments] = useState([])
+  const [canAttempt, setCanAttempt] = useState(true)
   const [selectedId, setSelectedId] = useState(initialAssessmentId)
   const [activeAttempt, setActiveAttempt] = useState(null)
   const [activeQuestions, setActiveQuestions] = useState([])
@@ -44,12 +73,22 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
   const [nowMs, setNowMs] = useState(() => Date.now())
   const [starting, setStarting] = useState(false)
   const [submitting, setSubmitting] = useState(false)
-  const [isFullscreen, setIsFullscreen] = useState(false)
+  const [isFullscreen, setIsFullscreen] = useState(() => Boolean(document.fullscreenElement))
   const [sebStatus, setSebStatus] = useState(null)
   const [error, setError] = useState('')
+  const [verificationRequired, setVerificationRequired] = useState(false)
   const [result, setResult] = useState(null)
+  const [online, setOnline] = useState(() => navigator.onLine !== false)
+  const [pendingSync, setPendingSync] = useState(false)
+  const [violations, setViolations] = useState(0)
+  const [strikeNotice, setStrikeNotice] = useState('')
+  const [timeUp, setTimeUp] = useState(false)
+  const [startPassword, setStartPassword] = useState('')
+  const [startPasswordError, setStartPasswordError] = useState('')
+  const [showMenteeForm, setShowMenteeForm] = useState(!initialMenteeId)
   const answersRef = useRef({})
   const autoSubmittedRef = useRef(false)
+  const strikeTimerRef = useRef(0)
   const fullscreenSupported = typeof document !== 'undefined' && Boolean(document.documentElement?.requestFullscreen)
 
   useEffect(() => {
@@ -60,39 +99,49 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
     () => assessments.find((assessment) => assessment.id === selectedId),
     [assessments, selectedId],
   )
+  const locked = Boolean(activeAttempt && selected?.lockdown)
+  const maxViolations = selected?.maxViolations || 3
 
   useEffect(() => {
     if (!selected || selected.securityMode !== 'seb' || !menteeId.trim()) return undefined
     let active = true
-    async function checkSeb() {
-      try {
-        const response = await fetch(
-          `/api/learner/assessments/${encodeURIComponent(selected.id)}/seb-check?menteeId=${encodeURIComponent(menteeId.trim())}`,
-        )
-        if (!response.ok) return
-        const payload = await response.json()
-        if (active) setSebStatus(payload)
-      } catch {
-        // Optional readiness probe; start endpoint enforces SEB server-side.
-      }
-    }
-    checkSeb()
+    fetch(`/api/learner/assessments/${encodeURIComponent(selected.id)}/seb-check?menteeId=${encodeURIComponent(menteeId.trim())}`)
+      .then((response) => (response.ok ? response.json() : null))
+      .then((payload) => { if (active && payload) setSebStatus(payload) })
+      .catch(() => {})
     return () => { active = false }
   }, [selected, menteeId])
 
+  /** Prefer the newer of the server draft and this device's offline copy. */
+  const restoreAnswers = useCallback((attempt) => {
+    const local = loadLocalDraft(attempt.id)
+    const serverTime = Date.parse(attempt.lastSavedAt || 0) || 0
+    if (local && Date.parse(local.savedAt) > serverTime) {
+      return { answers: { ...(attempt.draftAnswers || {}), ...local.answers }, fromDevice: true }
+    }
+    return { answers: attempt.draftAnswers || {}, fromDevice: false }
+  }, [])
+
+  const enterAttempt = useCallback((attempt, questions, total, navigationMode) => {
+    const restored = restoreAnswers(attempt)
+    setActiveAttempt(attempt)
+    setActiveQuestions(questions || [])
+    setTotalQuestions(total ?? (questions || []).length)
+    setAnswers(restored.answers)
+    setLastSavedAt(attempt.lastSavedAt || null)
+    setSaveState(restored.fromDevice ? 'pending' : attempt.lastSavedAt ? 'saved' : 'idle')
+    setCurrentIndex(navigationMode === 'sequential' ? attempt.furthestPosition || 0 : 0)
+    setViolations(attempt.violations || 0)
+    setNowMs(Date.now())
+    setTimeUp(false)
+    autoSubmittedRef.current = false
+  }, [restoreAnswers])
+
   const syncSelectionState = useCallback((list, preferredId) => {
-    const target = list.find((item) => item.id === preferredId) || list[0] || null
+    const target = list.find((item) => item.id === preferredId) || list.find((item) => item.activeAttempt) || list[0] || null
     setSelectedId(target?.id || '')
     if (target?.activeAttempt) {
-      setActiveAttempt(target.activeAttempt)
-      setActiveQuestions(target.questions || [])
-      setTotalQuestions(target.questionCount ?? (target.questions || []).length)
-      setAnswers(target.activeAttempt.draftAnswers || {})
-      setLastSavedAt(target.activeAttempt.lastSavedAt || null)
-      setSaveState(target.activeAttempt.lastSavedAt ? 'saved' : 'idle')
-      setCurrentIndex(target.navigationMode === 'sequential' ? target.activeAttempt.furthestPosition || 0 : 0)
-      setNowMs(Date.now())
-      autoSubmittedRef.current = false
+      enterAttempt(target.activeAttempt, target.questions, target.questionCount, target.navigationMode)
     } else {
       setActiveAttempt(null)
       setActiveQuestions([])
@@ -101,19 +150,27 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
       setLastSavedAt(null)
       setSaveState('idle')
       setCurrentIndex(0)
+      setViolations(0)
     }
-  }, [])
+  }, [enterAttempt])
 
   const loadAssessments = useCallback(async (id, preferredId) => {
+    if (!id?.trim()) return
     try {
       const response = await fetch(`/api/learner/assessments/${encodeURIComponent(id.trim())}`)
-      const payload = await response.json()
-      if (!response.ok) throw new Error(payload.error || 'Could not load assessments.')
+      const payload = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        setVerificationRequired(Boolean(payload.emailVerificationRequired))
+        throw new Error(payload.error || (response.status === 401 ? 'Sign in to see your assessments.' : 'Could not load assessments.'))
+      }
       setError('')
+      setVerificationRequired(false)
       setAssessments(payload.assessments)
+      setCanAttempt(payload.canAttempt !== false)
+      setShowMenteeForm(false)
       syncSelectionState(payload.assessments, preferredId)
     } catch (loadError) {
-      setError(loadError.message)
+      setError(loadError.message === 'Failed to fetch' ? 'We could not reach Muna. Check your connection and try again.' : loadError.message)
       setAssessments([])
       setActiveAttempt(null)
     }
@@ -122,93 +179,108 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
   useEffect(() => {
     let active = true
     async function loadSignedInMentee() {
-      if (!active) return
       if (initialMenteeId) {
         await loadAssessments(initialMenteeId, initialAssessmentId)
         return
       }
       try {
         const response = await fetch('/api/learner/me')
-        if (!response.ok) return
+        if (!response.ok) {
+          if (active && response.status === 401) setError('Sign in to see your assessments.')
+          return
+        }
         const payload = await response.json()
         const firstMenteeId = payload.mentees?.[0]?.id
         if (!active || !firstMenteeId) return
         setMenteeId(firstMenteeId)
         await loadAssessments(firstMenteeId, initialAssessmentId)
       } catch {
-        // Optional session lookup.
+        // Offline on first load; the form remains available.
       }
     }
     queueMicrotask(loadSignedInMentee)
     return () => { active = false }
   }, [initialMenteeId, initialAssessmentId, loadAssessments])
 
+  /** End the attempt on screen, keep the results, and release the camera and full screen. */
+  const finishAttempt = useCallback((attemptResult, attemptId, stopCameraFn) => {
+    setResult(attemptResult)
+    setActiveAttempt(null)
+    setTimeUp(false)
+    setStrikeNotice('')
+    if (attemptId) clearLocalAttempt(attemptId)
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {})
+    // Give the recorder a moment to flush its final chunk before the camera turns off.
+    window.setTimeout(() => stopCameraFn?.(), 1500)
+  }, [])
+
+  const stopCameraRef = useRef(null)
+
   const persistDraft = useCallback(async (attemptId, nextAnswers, position) => {
     if (!attemptId) return null
+    saveLocalDraft(attemptId, nextAnswers, position)
     setSaveState('saving')
-    try {
-      const { response, payload } = await learnerWrite(`/api/learner/attempts/${encodeURIComponent(attemptId)}/responses`, {
-        method: 'PUT',
-        body: { menteeId, answers: nextAnswers, ...(position !== undefined ? { position } : {}) },
-      })
-      if (response.status === 409 && payload.expired) {
-        setResult(payload.attempt)
-        setActiveAttempt(null)
-        await loadAssessments(menteeId, selectedId)
-        return null
-      }
-      if (payload.lastSavedAt) {
-        setLastSavedAt(payload.lastSavedAt)
-        setSaveState('saved')
-      }
-      if (Array.isArray(payload.questions)) setActiveQuestions(payload.questions)
-      if (!response.ok) {
-        if (response.status !== 422) setSaveState('error')
-        return payload
-      }
-      return payload
-    } catch {
-      setSaveState('error')
+    const { response, payload } = await learnerWrite(`/api/learner/attempts/${encodeURIComponent(attemptId)}/responses`, {
+      method: 'PUT',
+      body: { menteeId, answers: nextAnswers, ...(position !== undefined ? { position } : {}) },
+    })
+    if (payload.offline) {
+      setSaveState('offline')
       return null
     }
-  }, [menteeId, selectedId, loadAssessments])
+    if (response.status === 409 && payload.expired) {
+      finishAttempt(payload.attempt, attemptId, stopCameraRef.current)
+      await loadAssessments(menteeId, selectedId)
+      return null
+    }
+    if (payload.lastSavedAt) {
+      setLastSavedAt(payload.lastSavedAt)
+      setSaveState('saved')
+    }
+    if (Array.isArray(payload.questions)) setActiveQuestions(payload.questions)
+    if (!response.ok && response.status !== 422) setSaveState('error')
+    return payload
+  }, [menteeId, selectedId, loadAssessments, finishAttempt])
 
   useEffect(() => {
-    if (!activeAttempt?.id) return undefined
+    if (!activeAttempt?.id || timeUp) return undefined
     const timer = window.setTimeout(() => {
       persistDraft(activeAttempt.id, answers)
     }, 800)
     return () => window.clearTimeout(timer)
-  }, [answers, activeAttempt?.id, persistDraft])
+  }, [answers, activeAttempt?.id, persistDraft, timeUp])
 
   const submitAttempt = useCallback(async ({ autoExpired = false } = {}) => {
     if (!selected || !activeAttempt) return
     setError('')
     setSubmitting(true)
-    try {
-      const { response, payload } = await learnerWrite(`/api/learner/assessments/${encodeURIComponent(selected.id)}/attempts`, {
-        body: {
-          menteeId,
-          attemptId: activeAttempt.id,
-          answers: answersRef.current,
-          autoExpired,
-        },
-      })
-      if (!response.ok) throw new Error(payload.error || 'Could not submit answers.')
-      setResult(payload.attempt)
-      setActiveAttempt(null)
-      await loadAssessments(menteeId, selected.id)
-    } catch (submitError) {
-      setError(submitError.message)
-    } finally {
-      setSubmitting(false)
+    saveLocalDraft(activeAttempt.id, answersRef.current)
+    const { response, payload } = await learnerWrite(`/api/learner/assessments/${encodeURIComponent(selected.id)}/attempts`, {
+      body: { menteeId, attemptId: activeAttempt.id, answers: answersRef.current, autoExpired },
+    })
+    setSubmitting(false)
+    if (payload.offline) {
+      // Answers stay locked on this device and are submitted as soon as the connection returns.
+      if (autoExpired) setTimeUp(true)
+      setError(autoExpired ? '' : payload.error)
+      return
     }
-  }, [selected, activeAttempt, menteeId, loadAssessments])
+    if (!response.ok) {
+      if (response.status === 409) {
+        await loadAssessments(menteeId, selected.id)
+      }
+      setError(payload.error || 'Could not submit your answers. Please try again.')
+      return
+    }
+    finishAttempt(payload.attempt, activeAttempt.id, stopCameraRef.current)
+    await loadAssessments(menteeId, selected.id)
+  }, [selected, activeAttempt, menteeId, loadAssessments, finishAttempt])
 
   const remainingMs = activeAttempt?.expiresAt
     ? Math.max(0, Date.parse(activeAttempt.expiresAt) - nowMs)
     : null
 
+  // The countdown runs on this device even offline; at zero the exam locks and auto-submits.
   useEffect(() => {
     if (!activeAttempt?.expiresAt) return undefined
     const expiresMs = Date.parse(activeAttempt.expiresAt)
@@ -217,34 +289,117 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
       setNowMs(currentNow)
       if (expiresMs - currentNow <= 0 && !autoSubmittedRef.current) {
         autoSubmittedRef.current = true
+        setTimeUp(true)
         submitAttempt({ autoExpired: true })
       }
     }, 1000)
     return () => window.clearInterval(interval)
   }, [activeAttempt?.expiresAt, submitAttempt])
 
+  const showStrike = useCallback((count, eventType) => {
+    window.clearTimeout(strikeTimerRef.current)
+    const reason = STRIKE_REASONS[eventType] || 'an integrity rule was broken'
+    setStrikeNotice(`Warning ${count} of ${maxViolations}: ${reason}. ${count + 1 >= maxViolations
+      ? 'One more and your exam will be submitted automatically.'
+      : `At ${maxViolations} your exam is submitted automatically.`}`)
+    strikeTimerRef.current = window.setTimeout(() => setStrikeNotice(''), 10000)
+  }, [maxViolations])
+
+  const handleEventResponse = useCallback(async (attemptId, eventType, payload) => {
+    if (payload.terminated && payload.attempt) {
+      finishAttempt(payload.attempt, attemptId, stopCameraRef.current)
+      await loadAssessments(menteeId, selectedId)
+      return
+    }
+    if (Number.isInteger(payload.violations)) setViolations(payload.violations)
+    if (payload.strike) showStrike(payload.violations, eventType)
+  }, [finishAttempt, loadAssessments, menteeId, selectedId, showStrike])
+
   const recordSecurityEvent = useCallback(async (attemptId, eventType, detail = '') => {
     if (!attemptId) return
-    try {
-      const { response, payload } = await learnerWrite(`/api/learner/attempts/${encodeURIComponent(attemptId)}/security-events`, {
-        keepalive: true,
-        body: {
-          menteeId,
-          eventType,
-          detail,
-          clientTimestamp: new Date().toISOString(),
-        },
-      })
-      if (response.ok && payload.terminated && payload.attempt) {
-        setResult(payload.attempt)
-        setActiveAttempt(null)
-        await loadAssessments(menteeId, selectedId)
-      }
-    } catch {
-      // Best-effort event telemetry; server state remains authoritative.
+    const event = { menteeId, eventType, detail, clientTimestamp: new Date().toISOString() }
+    const { response, payload } = await learnerWrite(`/api/learner/attempts/${encodeURIComponent(attemptId)}/security-events`, {
+      keepalive: true,
+      body: event,
+    })
+    if (payload.offline) {
+      queueEvent(attemptId, event)
+      return
     }
-  }, [menteeId, selectedId, loadAssessments])
+    if (response.ok) await handleEventResponse(attemptId, eventType, payload)
+  }, [menteeId, handleEventResponse])
 
+  const uploadChunk = useCallback(async (attemptId, seq, blob) => {
+    const { response, payload } = await learnerWrite(
+      `/api/learner/attempts/${encodeURIComponent(attemptId)}/recording/${seq}?menteeId=${encodeURIComponent(menteeId)}`,
+      { method: 'PUT', rawBody: blob, contentType: 'video/webm' },
+    )
+    if (payload.offline || response.status >= 500 || response.status === 429) {
+      await storeChunk(attemptId, seq, blob)
+      return false
+    }
+    return true
+  }, [menteeId])
+
+  const proctoring = useProctoring({
+    attemptId: activeAttempt?.id,
+    enabled: Boolean(activeAttempt && selected?.requireCamera),
+    record: Boolean(selected?.recordCamera),
+    onViolation: (eventType, detail) => recordSecurityEvent(activeAttempt?.id, eventType, detail),
+    onChunk: (seq, blob, attemptId) => { if (attemptId) uploadChunk(attemptId, seq, blob) },
+  })
+  useEffect(() => {
+    stopCameraRef.current = proctoring.stopCamera
+  }, [proctoring.stopCamera])
+
+  // Resuming a camera-required exam (reload, sign back in): turn the camera straight back on.
+  const { cameraState, startCamera } = proctoring
+  useEffect(() => {
+    if (activeAttempt?.id && selected?.requireCamera && cameraState === 'off') startCamera()
+  }, [activeAttempt?.id, selected?.requireCamera, cameraState, startCamera])
+
+  // Reconnect: replay queued events, push the device draft, upload buffered video, finish a timed-out submit.
+  useEffect(() => {
+    const goOffline = () => setOnline(false)
+    const goOnline = async () => {
+      setOnline(true)
+      const attemptId = activeAttempt?.id
+      if (!attemptId) return
+      setPendingSync(true)
+      queueEvent(attemptId, { menteeId, eventType: 'connection_restored', detail: 'Connection restored', clientTimestamp: new Date().toISOString() })
+      for (const event of takeQueuedEvents(attemptId)) {
+        const { response, payload } = await learnerWrite(`/api/learner/attempts/${encodeURIComponent(attemptId)}/security-events`, { body: event })
+        if (payload.offline) {
+          queueEvent(attemptId, event)
+          break
+        }
+        if (response.ok && payload.terminated) {
+          await handleEventResponse(attemptId, event.eventType, payload)
+          setPendingSync(false)
+          return
+        }
+      }
+      if (timeUp) await submitAttempt({ autoExpired: true })
+      else await persistDraft(attemptId, answersRef.current)
+      for (const chunk of await pendingChunks(attemptId)) {
+        if (await uploadChunk(attemptId, chunk.seq, chunk.blob)) await deleteChunk(attemptId, chunk.seq)
+        else break
+      }
+      setPendingSync(false)
+    }
+    const markLost = () => {
+      if (activeAttempt?.id) queueEvent(activeAttempt.id, { menteeId, eventType: 'connection_lost', detail: 'Connection lost', clientTimestamp: new Date().toISOString() })
+      goOffline()
+    }
+    window.addEventListener('offline', markLost)
+    window.addEventListener('online', goOnline)
+    return () => {
+      window.removeEventListener('offline', markLost)
+      window.removeEventListener('online', goOnline)
+    }
+  }, [activeAttempt?.id, menteeId, timeUp, submitAttempt, persistDraft, uploadChunk, handleEventResponse])
+
+  // Focus, visibility and full-screen signals.
   useEffect(() => {
     if (!activeAttempt?.id) return undefined
     const attemptId = activeAttempt.id
@@ -252,7 +407,7 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
       recordSecurityEvent(
         attemptId,
         document.visibilityState === 'hidden' ? 'visibility_hidden' : 'visibility_visible',
-        document.visibilityState === 'hidden' ? 'Document visibility changed to hidden' : 'Document visibility restored',
+        document.visibilityState === 'hidden' ? 'Left the exam page' : 'Returned to the exam page',
       )
     }
     const onWindowBlur = () => recordSecurityEvent(attemptId, 'window_blur')
@@ -274,7 +429,7 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
     }
   }, [activeAttempt?.id, recordSecurityEvent])
 
-  const lockdown = LOCKDOWN_MODES.includes(selected?.securityMode)
+  const blockClipboard = LOCKDOWN_MODES.includes(selected?.securityMode) || locked
 
   useEffect(() => {
     if (!activeAttempt?.id) return undefined
@@ -284,30 +439,46 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
       return text ? ` (${text.length} characters)` : ''
     }
     const onCopy = (event) => {
-      if (lockdown) event.preventDefault()
-      recordSecurityEvent(attemptId, 'clipboard_copy', `${event.type === 'cut' ? 'Cut' : 'Copy'} ${lockdown ? 'blocked' : 'used'}`)
+      if (blockClipboard) event.preventDefault()
+      recordSecurityEvent(attemptId, 'clipboard_copy', `${event.type === 'cut' ? 'Cut' : 'Copy'} ${blockClipboard ? 'blocked' : 'used'}`)
     }
     const onPaste = (event) => {
-      if (lockdown) event.preventDefault()
-      recordSecurityEvent(attemptId, 'clipboard_paste', `Paste ${lockdown ? 'blocked' : 'used'}${describe(event)}`)
+      if (blockClipboard) event.preventDefault()
+      recordSecurityEvent(attemptId, 'clipboard_paste', `Paste ${blockClipboard ? 'blocked' : 'used'}${describe(event)}`)
     }
     const onContextMenu = (event) => {
-      if (!lockdown) return
+      if (!blockClipboard) return
       event.preventDefault()
       recordSecurityEvent(attemptId, 'context_menu', 'Context menu blocked')
     }
     const onDrop = (event) => {
-      if (!lockdown || !event.dataTransfer?.types?.length) return
+      if (!blockClipboard || !event.dataTransfer?.types?.length) return
       event.preventDefault()
       recordSecurityEvent(attemptId, 'clipboard_paste', 'Drag-and-drop text blocked')
+    }
+    // Warn before closing or reloading a locked exam (the attempt resumes, but the exit is logged).
+    const onBeforeUnload = (event) => {
+      if (!locked) return
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    // Common shortcuts for printing, saving, viewing source and developer tools are disabled in lockdown.
+    const onKeyDown = (event) => {
+      if (!locked) return
+      const key = event.key.toLowerCase()
+      const mod = event.ctrlKey || event.metaKey
+      if ((mod && ['p', 's', 'u'].includes(key)) || key === 'f12' || (mod && event.shiftKey && ['i', 'j', 'c'].includes(key))) {
+        event.preventDefault()
+      }
     }
     document.addEventListener('copy', onCopy)
     document.addEventListener('cut', onCopy)
     document.addEventListener('paste', onPaste)
     document.addEventListener('contextmenu', onContextMenu)
     document.addEventListener('drop', onDrop)
+    document.addEventListener('keydown', onKeyDown)
+    window.addEventListener('beforeunload', onBeforeUnload)
 
-    // Detect the same attempt open in a second tab of this browser.
     let channel = null
     let reported = false
     const tabId = Math.random().toString(36).slice(2)
@@ -329,56 +500,74 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
       document.removeEventListener('paste', onPaste)
       document.removeEventListener('contextmenu', onContextMenu)
       document.removeEventListener('drop', onDrop)
+      document.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('beforeunload', onBeforeUnload)
       channel?.close()
     }
-  }, [activeAttempt?.id, lockdown, recordSecurityEvent])
+  }, [activeAttempt?.id, blockClipboard, locked, recordSecurityEvent])
 
   async function requestFullscreenMode() {
     if (!fullscreenSupported || document.fullscreenElement) return
     try {
-      await document.documentElement.requestFullscreen()
+      await document.documentElement.requestFullscreen({ navigationUI: 'hide' })
       setIsFullscreen(true)
     } catch {
-      // Full-screen can be declined by the browser/OS; continue with visibility monitoring.
+      // The browser or OS declined; the lockdown blocker keeps asking.
     }
   }
 
   async function startAttempt() {
     if (!selected) return
     setError('')
+    setStartPasswordError('')
     setResult(null)
+    if (selected.requiresStartPassword && !startPassword.trim()) {
+      setStartPasswordError('Enter the start password from your mentor.')
+      return
+    }
+    if (selected.requireCamera && !(await proctoring.startCamera())) {
+      setError('This exam needs your camera. Allow camera access in your browser, then try again.')
+      return
+    }
     setStarting(true)
-    if (selected.requireFullscreen || selected.securityMode === 'strict_web') {
-      requestFullscreenMode()
+    if (selected.lockdown || selected.requireFullscreen) requestFullscreenMode()
+    const { response, payload } = await learnerWrite(`/api/learner/assessments/${encodeURIComponent(selected.id)}/start`, {
+      body: { menteeId, ...(selected.requiresStartPassword ? { startPassword: startPassword.trim() } : {}) },
+    })
+    setStarting(false)
+    if (!response.ok) {
+      if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {})
+      if (payload.field === 'startPassword') setStartPasswordError(payload.error)
+      else setError(payload.error || 'Could not start the assessment.')
+      return
     }
-    try {
-      const { response, payload } = await learnerWrite(`/api/learner/assessments/${encodeURIComponent(selected.id)}/start`, {
-        body: { menteeId },
-      })
-      if (!response.ok) throw new Error(payload.error || 'Could not start the assessment.')
-      setActiveAttempt(payload.attempt)
-      setActiveQuestions(payload.questions)
-      setTotalQuestions(payload.totalQuestions ?? payload.questions.length)
-      setAnswers(payload.attempt.draftAnswers || {})
-      setLastSavedAt(payload.attempt.lastSavedAt || null)
-      setSaveState(payload.attempt.lastSavedAt ? 'saved' : 'idle')
-      setCurrentIndex(selected.navigationMode === 'sequential' ? payload.attempt.furthestPosition || 0 : 0)
-      setNowMs(Date.now())
-      autoSubmittedRef.current = false
-    } catch (startError) {
-      setError(startError.message)
-    } finally {
-      setStarting(false)
-    }
+    setStartPassword('')
+    enterAttempt(payload.attempt, payload.questions, payload.totalQuestions, selected.navigationMode)
+  }
+
+  async function exitWithPassword(exitPassword) {
+    if (!activeAttempt) return 'There is no exam in progress.'
+    const attemptId = activeAttempt.id
+    const { response, payload } = await learnerWrite(`/api/learner/attempts/${encodeURIComponent(attemptId)}/exit`, {
+      body: { menteeId, exitPassword, answers: answersRef.current },
+    })
+    if (payload.offline) return 'You are offline. Reconnect to leave the exam, or keep working — your answers are saved.'
+    if (!response.ok) return payload.error || 'Could not leave the exam.'
+    finishAttempt(payload.attempt, attemptId, proctoring.stopCamera)
+    await loadAssessments(menteeId, selected?.id)
+    return null
   }
 
   function handleSelectAssessment(nextId) {
     setResult(null)
     setError('')
+    setStartPassword('')
+    setStartPasswordError('')
     syncSelectionState(assessments, nextId)
   }
 
   function toggleMultiSelect(questionId, option) {
+    if (timeUp) return
     setAnswers((current) => {
       const prev = Array.isArray(current[questionId]) ? current[questionId] : []
       const next = prev.includes(option) ? prev.filter((item) => item !== option) : [...prev, option]
@@ -393,7 +582,10 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
     setAdvancing(true)
     const payload = await persistDraft(activeAttempt.id, answersRef.current, currentIndex + 1)
     setAdvancing(false)
-    if (!payload) return
+    if (!payload) {
+      if (!navigator.onLine) setError('Reconnect to move to the next question. Your answer is saved on this device.')
+      return
+    }
     if (payload.error) {
       setError(payload.error)
       return
@@ -410,33 +602,79 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
     return activeQuestions.map((question, index) => ({ question, index }))
   }, [selected, activeQuestions, currentIndex])
 
+  const runner = selected && activeAttempt ? (
+    <LearnerRunner
+      selected={selected}
+      activeQuestions={activeQuestions}
+      totalQuestions={totalQuestions || activeQuestions.length}
+      lockdown={blockClipboard}
+      advancing={advancing}
+      displayedQuestions={displayedQuestions}
+      currentIndex={currentIndex}
+      answers={answers}
+      setAnswers={timeUp ? () => {} : setAnswers}
+      saveState={saveState}
+      lastSavedAt={lastSavedAt}
+      remainingMs={remainingMs}
+      fullscreenSupported={fullscreenSupported && !locked}
+      isFullscreen={isFullscreen}
+      submitting={submitting || timeUp}
+      onSaveNow={() => persistDraft(activeAttempt.id, answers)}
+      onRequestFullscreen={requestFullscreenMode}
+      onToggleMultiSelect={toggleMultiSelect}
+      onAdvance={advanceQuestion}
+      onSubmit={() => submitAttempt({ autoExpired: false })}
+    />
+  ) : null
+
   return (
     <main className="admin-auth-screen learner-screen">
       <section className="admin-auth-card learner-card learner-card-wide">
         <Brand />
         <p className="eyebrow">MENTEE ASSESSMENT</p>
-        <h1>Complete an assessment</h1>
-        <form onSubmit={(event) => { event.preventDefault(); setResult(null); loadAssessments(menteeId, selectedId) }}>
-          <label className="form-label">Mentee ID<input required value={menteeId} onChange={(event) => setMenteeId(event.target.value)} placeholder="Enter your workspace mentee ID" /></label>
-          <button className="button button-primary" type="submit">Load assessments</button>
-        </form>
+        <h1>{canAttempt ? 'Your assessments' : 'Assessment preview'}</h1>
 
-        {error && (
+        {showMenteeForm && (
+          <form onSubmit={(event) => { event.preventDefault(); setResult(null); loadAssessments(menteeId, selectedId) }}>
+            <label className="form-label">Mentee ID<input required value={menteeId} onChange={(event) => setMenteeId(event.target.value)} placeholder="Enter your workspace mentee ID" /></label>
+            <button className="button button-primary" type="submit">Load assessments</button>
+          </form>
+        )}
+
+        {!canAttempt && (
+          <p className="inline-message" role="note">
+            You are previewing this mentee&apos;s assessments as staff. Only the mentee can start or submit them.
+          </p>
+        )}
+
+        {error && !locked && (
           <p className="inline-message error-message" role="alert">
             {error}{' '}
-            {error.toLowerCase().includes('sign-in') && <a href="/login">Log in here</a>}
+            {/sign in/i.test(error) && <a href={`/login?returnTo=${encodeURIComponent(window.location.pathname + window.location.hash)}`}>Log in here</a>}
+            {verificationRequired && <a href="/login">Log in to resend the verification email</a>}
           </p>
+        )}
+
+        {!activeAttempt && <LearnerOnboarding />}
+
+        {!selected && !showMenteeForm && !error && (
+          <div className="learner-empty-state">
+            <h2>No assessments assigned yet</h2>
+            <p>Once your mentor publishes and assigns an assessment to you, it will appear right here.</p>
+          </div>
         )}
 
         {selected && (
           <div className="learner-assessment">
-            <label className="form-label">Assessment
-              <select value={selectedId} disabled={Boolean(activeAttempt)} onChange={(event) => handleSelectAssessment(event.target.value)}>
-                {assessments.map((assessment) => (
-                  <option key={assessment.id} value={assessment.id}>{assessment.title}</option>
-                ))}
-              </select>
-            </label>
+            {assessments.length > 1 && (
+              <label className="form-label">Assessment
+                <select value={selectedId} disabled={Boolean(activeAttempt)} onChange={(event) => handleSelectAssessment(event.target.value)}>
+                  {assessments.map((assessment) => (
+                    <option key={assessment.id} value={assessment.id}>{assessment.title}</option>
+                  ))}
+                </select>
+              </label>
+            )}
 
             {!activeAttempt ? (
               <LearnerBriefing
@@ -446,31 +684,39 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
                 fullscreenSupported={fullscreenSupported}
                 result={result}
                 starting={starting}
+                canAttempt={canAttempt}
+                startPassword={startPassword}
+                startPasswordError={startPasswordError}
+                onStartPasswordChange={(value) => { setStartPassword(value); setStartPasswordError('') }}
+                cameraState={proctoring.cameraState}
+                onEnableCamera={proctoring.startCamera}
+                cameraPreviewRef={proctoring.videoRef}
                 onStart={startAttempt}
               />
             ) : (
-              <LearnerRunner
-                selected={selected}
-                activeQuestions={activeQuestions}
-                totalQuestions={totalQuestions || activeQuestions.length}
-                lockdown={lockdown}
-                advancing={advancing}
-                displayedQuestions={displayedQuestions}
-                currentIndex={currentIndex}
-                answers={answers}
-                setAnswers={setAnswers}
-                saveState={saveState}
-                lastSavedAt={lastSavedAt}
+              <LockdownShell
+                locked={locked}
+                title={selected.title}
                 remainingMs={remainingMs}
+                violations={violations}
+                maxViolations={maxViolations}
+                strikeNotice={timeUp ? "Time's up. Your answers are locked and will be submitted as soon as you are online." : strikeNotice}
+                online={online}
+                pendingSync={pendingSync || saveState === 'pending'}
+                showCamera={Boolean(selected.requireCamera)}
+                cameraState={proctoring.cameraState}
+                faceState={proctoring.faceState}
+                videoRef={proctoring.videoRef}
+                onEnableCamera={proctoring.startCamera}
                 fullscreenSupported={fullscreenSupported}
                 isFullscreen={isFullscreen}
-                submitting={submitting}
-                onSaveNow={() => persistDraft(activeAttempt.id, answers)}
                 onRequestFullscreen={requestFullscreenMode}
-                onToggleMultiSelect={toggleMultiSelect}
-                onAdvance={advanceQuestion}
-                onSubmit={() => submitAttempt({ autoExpired: false })}
-              />
+                hasExitPassword={Boolean(selected.hasExitPassword)}
+                onExit={exitWithPassword}
+              >
+                {runner}
+                {locked && error && <p className="inline-message error-message lockdown-error" role="alert">{error}</p>}
+              </LockdownShell>
             )}
           </div>
         )}
