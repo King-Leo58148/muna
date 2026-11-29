@@ -1,6 +1,6 @@
 // Vercel serverless entry: runs the Muna API on Vercel with the database on Turso (free, no card).
 // Required Vercel environment variables: SESSION_SECRET, SETUP_CODE, TURSO_DATABASE_URL, TURSO_AUTH_TOKEN.
-// Optional: SMTP_URL + SMTP_FROM (real emails), GOOGLE_/GITHUB_CLIENT_ID + _SECRET (SSO), APP_ORIGIN.
+// Optional: GROQ_API_KEY or GEMINI_API_KEY or GITHUB_MODELS_TOKEN (free AI questions), SMTP_URL + SMTP_FROM (real emails), GOOGLE_/GITHUB_CLIENT_ID + _SECRET (SSO), APP_ORIGIN.
 import { mkdirSync } from 'node:fs'
 import process from 'node:process'
 import { createApp } from '../server/app.js'
@@ -9,6 +9,7 @@ import { createVerificationEmailSender } from '../server/lib/verificationEmail.j
 import { createMailerFromEnv } from '../server/lib/mailer.js'
 import { sweepOverdueAttempts } from '../server/lib/assessmentDelivery.js'
 import { oauthConfigFromEnv } from '../server/lib/oauth.js'
+import { createCloudQuestionGenerator } from '../server/lib/questionGenerator.js'
 
 const env = process.env
 const missing = ['SESSION_SECRET', 'SETUP_CODE', 'TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN'].filter((name) => !env[name])
@@ -50,7 +51,7 @@ function buildHandler() {
       : undefined,
     onInvitationEmail: (payload) => mailer.sendInvitationEmail(payload),
     oauth: oauthConfigFromEnv(),
-    questionGenerator: null,
+    questionGenerator: createCloudQuestionGenerator({ env }),
     recordingsPath: '/tmp/muna/recordings',
   })
 

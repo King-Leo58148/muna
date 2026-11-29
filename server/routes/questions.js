@@ -46,7 +46,7 @@ export function registerQuestionRoutes(router, db, { questionGenerator = null } 
       return
     }
     if (!questionGenerator) {
-      res.status(503).json({ error: 'AI question generation is not set up on this server. It was switched off with OLLAMA_DISABLED.' })
+      res.status(503).json({ error: 'AI question generation is not set up yet. Ask the site admin to add a free GROQ_API_KEY, GEMINI_API_KEY, or GITHUB_MODELS_TOKEN.' })
       return
     }
     const topic = req.body.topic.trim()

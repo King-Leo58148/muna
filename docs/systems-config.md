@@ -31,7 +31,17 @@ Muna runs as a single Node.js + Express process (`server/index.js`) serving both
 3. Redeploy, open `/api/health`, then `/#/dashboard` to create the first admin.
 4. OAuth callbacks: `https://<project>.vercel.app/api/auth/oauth/<google|github>/callback`.
 
-Limits on Vercel: camera recordings are not kept (no persistent disk; face-presence checks still run), and AI generation needs a server with Ollama.
+Limits on Vercel: camera recordings are not kept (no persistent disk; face-presence checks still run).
+
+AI question generation on Vercel uses a free hosted AI. Add **one** of these (no card needed):
+
+| Variable | Get a free key at | Default model |
+| :--- | :--- | :--- |
+| `GROQ_API_KEY` | console.groq.com/keys | `llama-3.3-70b-versatile` |
+| `GEMINI_API_KEY` | aistudio.google.com/apikey | `gemini-2.5-flash` |
+| `GITHUB_MODELS_TOKEN` | github.com/settings/personal-access-tokens (fine-grained, **Models: read**) | `openai/gpt-4.1-mini` |
+
+`AI_MODEL` overrides the model; `AI_API_KEY` + `AI_BASE_URL` work with any other OpenAI-compatible service.
 
 ---
 
@@ -128,7 +138,9 @@ GITHUB_CLIENT_SECRET=your-github-client-secret
 
 ---
 
-## 6. AI Question Generation via Ollama (Free / Self-Hosted, Optional)
+## 6. AI Question Generation (Free hosted API or self-hosted Ollama, Optional)
+
+If any key from section 1a (`GROQ_API_KEY`, `GEMINI_API_KEY`, `GITHUB_MODELS_TOKEN`) is set, Muna uses that hosted service; otherwise it falls back to Ollama below.
 
 Muna's AI question drafting (`server/lib/questionGenerator.js`) connects to **Ollama**, running open-source models locally on your server with **zero API token cost**. Only the mentor's requested topic, difficulty, count, question types, and optional prompt notes are sent—never learner data.
 

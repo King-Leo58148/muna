@@ -73,7 +73,7 @@ const SECTIONS = [
     list: [
       'Self-hosted assets: fonts and face-detection models are bundled and served directly from Muna without third-party font or vision requests.',
       'Single Sign-On (Google or GitHub): if enabled by your deployment and chosen by you at login or signup, authentication redirects through Google or GitHub using PKCE to verify your identity and email address.',
-      'AI question generation (mentor authoring only): Muna connects to Ollama (a self-hosted model runner) on the server for question drafting; only the mentor’s chosen topic, difficulty, question count, question types, and prompt notes are sent. Learner personal information, answers, and recordings are never sent to AI models.',
+      'AI question generation (mentor authoring only): Muna drafts questions with either a self-hosted Ollama model or a hosted AI service chosen by the site operator (Groq, Google Gemini, or GitHub Models); only the mentor’s chosen topic, difficulty, question count, question types, and prompt notes are sent. Learner personal information, answers, and recordings are never sent to AI models.',
       'Safe Exam Browser (SEB): when a mentor requires SEB for an assessment, you use the SEB client to load the exam and Muna verifies SEB request headers on the server.',
       'Email delivery (SMTP): in production, verification links are sent via the deployment’s configured SMTP mail provider.',
     ],

@@ -240,3 +240,24 @@ test('the free Ollama generator sends a schema-constrained request and explains 
   const offline = createOllamaQuestionGenerator({ env: { OLLAMA_URL: 'http://127.0.0.1:9' }, fetchImpl: async () => { throw new TypeError('fetch failed') } })
   await assert.rejects(offline({ topic: 'x', count: 1, types: ['mcq'], difficulty: 'Easy' }), /needs Ollama/)
 })
+
+test('the hosted AI generator uses the configured free provider and explains key problems', async () => {
+  const { createCloudQuestionGenerator, createQuestionGenerator } = await import('../lib/questionGenerator.js')
+  assert.equal(createCloudQuestionGenerator({ env: {} }), null, 'off without a key')
+  const calls = []
+  const generate = createCloudQuestionGenerator({
+    env: { GROQ_API_KEY: 'k' },
+    fetchImpl: async (url, init) => {
+      calls.push({ url, init })
+      return new Response(JSON.stringify({ choices: [{ message: { content: '{"questions":[{"type":"mcq"}]}' } }], usage: { prompt_tokens: 3, completion_tokens: 4 } }))
+    },
+  })
+  const result = await generate({ topic: 'Fractions', count: 1, types: ['mcq'], difficulty: 'easy' })
+  assert.equal(calls[0].url, 'https://api.groq.com/openai/v1/chat/completions')
+  assert.equal(calls[0].init.headers.Authorization, 'Bearer k')
+  assert.deepEqual(result, { questions: [{ type: 'mcq' }], usage: { inputTokens: 3, outputTokens: 4 } })
+
+  const rejected = createCloudQuestionGenerator({ env: { GEMINI_API_KEY: 'bad' }, fetchImpl: async () => new Response('{}', { status: 401 }) })
+  await assert.rejects(rejected({ topic: 't', count: 1, types: ['mcq'], difficulty: 'easy' }), /Google Gemini rejected the API key/)
+  assert.equal(typeof createQuestionGenerator({ env: { GITHUB_MODELS_TOKEN: 't' } }), 'function')
+})

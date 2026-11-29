@@ -9,7 +9,7 @@ import { createVerificationEmailSender } from './lib/verificationEmail.js'
 import { createMailerFromEnv } from './lib/mailer.js'
 import { sweepOverdueAttempts } from './lib/assessmentDelivery.js'
 import { oauthConfigFromEnv } from './lib/oauth.js'
-import { createOllamaQuestionGenerator } from './lib/questionGenerator.js'
+import { createQuestionGenerator } from './lib/questionGenerator.js'
 
 const serverDirectory = path.dirname(fileURLToPath(import.meta.url))
 const projectDirectory = path.resolve(serverDirectory, '..')
@@ -73,7 +73,7 @@ const app = createApp({
   onVerificationEmail,
   onInvitationEmail: (payload) => mailer.sendInvitationEmail(payload),
   oauth: oauthConfigFromEnv(),
-  questionGenerator: createOllamaQuestionGenerator(),
+  questionGenerator: createQuestionGenerator(),
   recordingsPath,
 })
 

@@ -169,3 +169,94 @@ export function createOllamaQuestionGenerator({ env = process.env, fetchImpl = g
     }
   }
 }
+
+/**
+ * Free hosted AI providers with OpenAI-compatible chat APIs. Each needs only an API key, no card:
+ * - Groq: console.groq.com/keys
+ * - Google Gemini: aistudio.google.com/apikey
+ * - GitHub Models (same family as Copilot): github.com/settings/tokens, a token with the "models" permission
+ */
+export const CLOUD_PROVIDERS = {
+  groq: { keyVar: 'GROQ_API_KEY', label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile' },
+  gemini: { keyVar: 'GEMINI_API_KEY', label: 'Google Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash' },
+  github: { keyVar: 'GITHUB_MODELS_TOKEN', label: 'GitHub Models', baseUrl: 'https://models.github.ai/inference', model: 'openai/gpt-4.1-mini' },
+}
+
+/** Pick the configured cloud provider (AI_API_KEY + AI_BASE_URL works for any other OpenAI-compatible service). */
+function cloudConfigFromEnv(env) {
+  if (env.AI_API_KEY && env.AI_BASE_URL) {
+    return { label: 'AI service', apiKey: env.AI_API_KEY, baseUrl: env.AI_BASE_URL, model: env.AI_MODEL || 'gpt-4o-mini' }
+  }
+  for (const provider of Object.values(CLOUD_PROVIDERS)) {
+    if (env[provider.keyVar]) return { ...provider, apiKey: env[provider.keyVar], model: env.AI_MODEL || provider.model }
+  }
+  return null
+}
+
+/** Question generator backed by a free hosted AI service. Returns null when no key is configured. */
+export function createCloudQuestionGenerator({ env = process.env, fetchImpl = globalThis.fetch } = {}) {
+  const config = cloudConfigFromEnv(env)
+  if (!config) return null
+  const baseUrl = config.baseUrl.replace(/\/+$/, '')
+
+  return async function generateQuestions({ topic, count, types, difficulty, notes }) {
+    const request = [
+      `Topic: ${topic}`,
+      `Count: ${count}`,
+      `Types (spread evenly): ${types.join(', ')}`,
+      `Difficulty: ${difficulty}`,
+      notes ? `Mentor notes: ${notes}` : '',
+      '',
+      `Reply with a single JSON object matching this JSON Schema:\n${JSON.stringify(QUESTION_SCHEMA)}`,
+    ].filter((line) => line !== null).join('\n')
+
+    let response
+    try {
+      response = await fetchImpl(`${baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
+        body: JSON.stringify({
+          model: config.model,
+          temperature: 0.4,
+          max_tokens: Math.min(8000, 400 + count * 350),
+          response_format: { type: 'json_object' },
+          messages: [
+            { role: 'system', content: SYSTEM_PROMPT },
+            { role: 'user', content: request },
+          ],
+        }),
+        signal: AbortSignal.timeout(60_000),
+      })
+    } catch (error) {
+      if (error.name === 'TimeoutError') throw new GeneratorError('The AI took too long. Ask for fewer questions at a time.', 504)
+      throw new GeneratorError(`Could not reach ${config.label}. Please try again.`, 502)
+    }
+    const payload = await response.json().catch(() => ({}))
+    if (response.status === 401 || response.status === 403) {
+      throw new GeneratorError(`${config.label} rejected the API key. Check it in the server settings.`, 503)
+    }
+    if (response.status === 404) {
+      throw new GeneratorError(`${config.label} does not offer the model "${config.model}". Set AI_MODEL to one it lists.`, 503)
+    }
+    if (response.status === 429) {
+      throw new GeneratorError(`The free ${config.label} limit was reached. Wait a minute and try again.`, 429)
+    }
+    if (!response.ok) throw new GeneratorError('The AI generator could not create questions right now. Please try again.', 502)
+    let parsed
+    try {
+      const content = payload.choices?.[0]?.message?.content || ''
+      parsed = JSON.parse(content.replace(/^```(?:json)?\s*|\s*```$/g, ''))
+    } catch {
+      throw new GeneratorError('The AI returned an unreadable answer. Try again or ask for fewer questions.', 502)
+    }
+    return {
+      questions: Array.isArray(parsed.questions) ? parsed.questions : [],
+      usage: { inputTokens: payload.usage?.prompt_tokens ?? 0, outputTokens: payload.usage?.completion_tokens ?? 0 },
+    }
+  }
+}
+
+/** Use a hosted AI service when a key is set, otherwise Ollama on this machine. */
+export function createQuestionGenerator(options = {}) {
+  return createCloudQuestionGenerator(options) || createOllamaQuestionGenerator(options)
+}
