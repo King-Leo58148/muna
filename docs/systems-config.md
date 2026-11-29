@@ -13,6 +13,8 @@ Muna runs as a single Node.js + Express process (`server/index.js`) serving both
 - **Face-presence proctoring**: Self-hosted MediaPipe WASM runtime copied into `public/mediapipe/wasm` during `npm run build` (`scripts/copy-mediapipe.js`). Runs in the learner's browser with zero external API calls.
 - **Background sweep**: Every 30 seconds, `sweepOverdueAttempts` finalizes timed-out attempts from the latest autosaved draft.
 
+> **Vercel/Netlify note**: these host only the frontend. All `/api/*` routes return 404 there, so sign-up, login and exams do not work until the backend runs on a server with a persistent disk (see section 7) and `/api` is proxied to it.
+
 > **Important hosting constraint**: Because Muna uses SQLite and local disk storage for recordings, run **one application instance** attached to a **persistent disk/volume**. Serverless platforms or ephemeral free containers (which wipe local disk on sleep/redeploy) will lose database rows and recordings unless backed by persistent storage.
 
 ---
@@ -114,21 +116,14 @@ GITHUB_CLIENT_SECRET=your-github-client-secret
 
 Muna's AI question drafting (`server/lib/questionGenerator.js`) connects to **Ollama**, running open-source models locally on your server with **zero API token cost**. Only the mentor's requested topic, difficulty, count, question types, and optional prompt notes are sent—never learner data.
 
-```env
-OLLAMA_MODEL=llama3.2
-OLLAMA_URL=http://127.0.0.1:11434
-```
+No environment variables are needed: Muna finds Ollama at `http://127.0.0.1:11434` and uses an installed model automatically.
 
 ### Setup Steps
-1. Install Ollama on the server from [ollama.com](https://ollama.com).
-2. Pull a lightweight model:
-   ```bash
-   ollama pull llama3.2
-   ```
-3. Ensure `ollama serve` is running (usually starts automatically as a service on port `11434`).
-4. Set `OLLAMA_MODEL=llama3.2` in `.env` and restart Muna.
+1. On the server, run once: `sh scripts/setup-ai.sh` (installs Ollama and pulls `qwen2.5:1.5b`, about 1 GB, CPU-only, needs about 2 GB free RAM).
+2. With Docker, `compose.yaml` already runs Ollama and pulls the model on first start.
+3. Optional: `OLLAMA_MODEL` pins a specific model, `OLLAMA_URL` points to another host, and `OLLAMA_DISABLED=1` hides the feature.
 
-> If you skip this section, Muna runs normally; manual question creation and JSON bulk import remain available, and the AI generator button clearly informs mentors that Ollama is not configured.
+> If you skip this section, Muna runs normally; manual question creation and JSON bulk import remain available, and the AI generator tells the mentor exactly what to install.
 
 ---
 

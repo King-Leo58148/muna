@@ -21,36 +21,56 @@ function ProviderIcon({ id }) {
   return null
 }
 
-/** Renders "Continue with …" links for each OAuth provider the server has enabled; renders nothing if none are. */
+const PROVIDERS = [
+  { id: 'google', label: 'Google' },
+  { id: 'github', label: 'GitHub' },
+]
+
+/**
+ * "Continue with Google / GitHub" buttons. They are always shown; a provider the server has not switched on
+ * (or a server that cannot be reached) explains itself on click instead of opening a broken page.
+ */
 export default function SsoButtons({ returnTo = '', divider = 'or' }) {
-  const [providers, setProviders] = useState([])
+  const [enabled, setEnabled] = useState(null) // null = checking or unreachable, otherwise a Set of provider ids
+  const [message, setMessage] = useState('')
 
   useEffect(() => {
     let active = true
     fetch('/api/auth/oauth/providers', { credentials: 'same-origin' })
-      .then((response) => (response.ok ? response.json() : { providers: [] }))
+      .then((response) => (response.ok ? response.json() : Promise.reject(new Error('unavailable'))))
       .then((payload) => {
-        if (active && Array.isArray(payload.providers)) setProviders(payload.providers)
+        if (active) setEnabled(new Set((payload.providers || []).map((provider) => provider.id)))
       })
-      .catch(() => {})
+      .catch(() => {
+        if (active) setEnabled(null)
+      })
     return () => { active = false }
   }, [])
 
-  if (providers.length === 0) return null
   const query = returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : ''
+  function handleClick(event, provider) {
+    if (enabled?.has(provider.id)) return
+    event.preventDefault()
+    setMessage(enabled
+      ? `${provider.label} sign-in hasn't been switched on for this site yet. Use your email and password for now.`
+      : 'Sign-in services are unavailable right now. Please try again shortly.')
+  }
+
   return (
     <>
       <div className="auth-sso">
-        {providers.map((provider) => (
+        {PROVIDERS.map((provider) => (
           <a
             key={provider.id}
             className="auth-sso-button"
-            href={`/api/auth/oauth/${encodeURIComponent(provider.id)}/start${query}`}
+            href={`/api/auth/oauth/${provider.id}/start${query}`}
+            onClick={(event) => handleClick(event, provider)}
           >
             <ProviderIcon id={provider.id} />
             Continue with {provider.label}
           </a>
         ))}
+        {message && <p className="auth-notice" role="status">{message}</p>}
       </div>
       {divider && <div className="auth-divider" role="separator">{divider}</div>}
     </>
