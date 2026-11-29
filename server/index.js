@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { createApp } from './app.js'
 import { createDatabase } from './db.js'
 import { createVerificationEmailSender } from './lib/verificationEmail.js'
+import { createMailerFromEnv } from './lib/mailer.js'
 import { sweepOverdueAttempts } from './lib/assessmentDelivery.js'
 import { oauthConfigFromEnv } from './lib/oauth.js'
 import { createOllamaQuestionGenerator } from './lib/questionGenerator.js'
@@ -61,6 +62,7 @@ const recordingsPath = path.resolve(
 )
 mkdirSync(recordingsPath, { recursive: true })
 
+const mailer = createMailerFromEnv()
 const app = createApp({
   db,
   setupCode,
@@ -69,6 +71,7 @@ const app = createApp({
   trustProxyHops,
   distPath,
   onVerificationEmail,
+  onInvitationEmail: (payload) => mailer.sendInvitationEmail(payload),
   oauth: oauthConfigFromEnv(),
   questionGenerator: createOllamaQuestionGenerator(),
   recordingsPath,

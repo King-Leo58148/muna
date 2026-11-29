@@ -36,6 +36,7 @@ export function createApp({
   orgName = 'Muna Workspace',
   orgSlug = 'muna-workspace',
   onVerificationEmail,
+  onInvitationEmail,
   oauth = { providers: {} },
   questionGenerator = null,
   recordingsPath = null,
@@ -121,7 +122,7 @@ export function createApp({
   })
 
   const auth = createAuthMiddleware(db)
-  const memberInviteHandlers = createMemberInvitationHandlers(db)
+  const memberInviteHandlers = createMemberInvitationHandlers(db, { onInvitationEmail })
 
   registerAuthRoutes(router, {
     db,
