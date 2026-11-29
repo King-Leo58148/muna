@@ -26,8 +26,8 @@ export default function Footer() {
             <div className="footer-col">
               <h3 className="footer-col-title">Architecture</h3>
               <ul>
-                <li><a href="https://github.com/nonydev27/muna" target="_blank" rel="noreferrer">GitHub Repository</a></li>
-                <li><a href="https://www.safeexambrowser.org" target="_blank" rel="noreferrer">Safe Exam Browser</a></li>
+                <li><a href="https://github.com/nonydev27/muna" target="_blank" rel="noreferrer" aria-disabled="true">GitHub Repository</a></li>
+                <li><a href="https://www.safeexambrowser.org" target="_blank" rel="noreferrer" aria-disabled="true">Safe Exam Browser</a></li>
               </ul>
             </div>
 
