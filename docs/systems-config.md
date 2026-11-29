@@ -19,6 +19,22 @@ Muna runs as a single Node.js + Express process (`server/index.js`) serving both
 
 ---
 
+## 1a. Free hosting on Vercel + Turso (no card)
+
+`api/index.js` runs the whole API as a Vercel function, with the database on [Turso](https://turso.tech) (free, sign in with GitHub, no card). Pages and `/api` stay on the same `*.vercel.app` address, so cookies and Google/GitHub sign-in work.
+
+1. In Turso: create a database, then copy its URL (`libsql://…`) and create a token.
+2. In Vercel → Project → Settings → Environment Variables, add:
+   - `SESSION_SECRET` (32+ random characters), `SETUP_CODE` (private)
+   - `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`
+   - Optional: `SMTP_URL`, `SMTP_FROM` (real verification emails; until set, the verification link is shown on screen), `GOOGLE_CLIENT_ID`/`SECRET`, `GITHUB_CLIENT_ID`/`SECRET`
+3. Redeploy, open `/api/health`, then `/#/dashboard` to create the first admin.
+4. OAuth callbacks: `https://<project>.vercel.app/api/auth/oauth/<google|github>/callback`.
+
+Limits on Vercel: camera recordings are not kept (no persistent disk; face-presence checks still run), and AI generation needs a server with Ollama.
+
+---
+
 ## 2. Core Environment Variables (Required)
 
 Run `npm run setup` locally to generate a `.env` with strong random values, or set these in your host's environment settings:

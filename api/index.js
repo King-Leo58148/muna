@@ -1,0 +1,77 @@
+// Vercel serverless entry: runs the Muna API on Vercel with the database on Turso (free, no card).
+// Required Vercel environment variables: SESSION_SECRET, SETUP_CODE, TURSO_DATABASE_URL, TURSO_AUTH_TOKEN.
+// Optional: SMTP_URL + SMTP_FROM (real emails), GOOGLE_/GITHUB_CLIENT_ID + _SECRET (SSO), APP_ORIGIN.
+import { mkdirSync } from 'node:fs'
+import process from 'node:process'
+import { createApp } from '../server/app.js'
+import { createDatabase } from '../server/db.js'
+import { createVerificationEmailSender } from '../server/lib/verificationEmail.js'
+import { createMailerFromEnv } from '../server/lib/mailer.js'
+import { sweepOverdueAttempts } from '../server/lib/assessmentDelivery.js'
+import { oauthConfigFromEnv } from '../server/lib/oauth.js'
+
+const env = process.env
+const missing = ['SESSION_SECRET', 'SETUP_CODE', 'TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN'].filter((name) => !env[name])
+
+function setupErrorHandler(req, res) {
+  res.statusCode = 503
+  res.setHeader('Content-Type', 'application/json')
+  res.end(JSON.stringify({ error: `Muna's server is not configured yet (missing ${missing.join(', ')}).` }))
+}
+
+function buildHandler() {
+  if (missing.length) return setupErrorHandler
+
+  // Vercel gives every request the public origin; use it for links unless APP_ORIGIN pins one.
+  env.APP_ORIGIN ||= env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${env.VERCEL_PROJECT_PRODUCTION_URL}` : ''
+  env.OAUTH_REDIRECT_ORIGIN ||= env.APP_ORIGIN
+
+  mkdirSync('/tmp/muna', { recursive: true })
+  // `file:` URLs open a plain local database (handy for testing this entry point without Turso).
+  const local = env.TURSO_DATABASE_URL.startsWith('file:')
+  const db = local
+    ? createDatabase(env.TURSO_DATABASE_URL.slice(5), { seed: false })
+    : createDatabase('/tmp/muna/replica.db', { seed: false, syncUrl: env.TURSO_DATABASE_URL, authToken: env.TURSO_AUTH_TOKEN })
+  if (local) db.sync = () => {}
+
+  const emailConfigured = Boolean(env.SMTP_URL && env.SMTP_FROM && env.APP_ORIGIN)
+  const mailer = createMailerFromEnv(env)
+  const app = createApp({
+    db,
+    setupCode: env.SETUP_CODE,
+    sessionSecret: env.SESSION_SECRET,
+    production: true,
+    // Until SMTP is set, show the verification link on screen so sign-up still works.
+    onScreenVerification: !emailConfigured,
+    trustProxyHops: 1,
+    distPath: null,
+    onVerificationEmail: emailConfigured
+      ? createVerificationEmailSender({ appOrigin: env.APP_ORIGIN, smtpUrl: env.SMTP_URL, from: env.SMTP_FROM })
+      : undefined,
+    onInvitationEmail: (payload) => mailer.sendInvitationEmail(payload),
+    oauth: oauthConfigFromEnv(),
+    questionGenerator: null,
+    recordingsPath: '/tmp/muna/recordings',
+  })
+
+  let lastSweep = 0
+  return (req, res) => {
+    try {
+      db.sync() // pull writes made by other Vercel instances (sessions, attempts, …)
+    } catch (error) {
+      console.error('Turso sync failed:', error.message)
+    }
+    // Serverless has no background timer, so finalize overdue attempts at most every 30 s on traffic.
+    if (Date.now() - lastSweep > 30_000) {
+      lastSweep = Date.now()
+      try { sweepOverdueAttempts(db) } catch (error) { console.error('Overdue sweep failed:', error.message) }
+    }
+    return app(req, res)
+  }
+}
+
+let handler
+export default function muna(req, res) {
+  handler ||= buildHandler()
+  return handler(req, res)
+}

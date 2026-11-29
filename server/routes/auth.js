@@ -13,13 +13,16 @@ export function registerAuthRoutes(router, {
   db,
   setupCode,
   production,
+  onScreenVerification = false,
   orgName,
   orgSlug,
   authLimiter,
   onVerificationEmail,
   oauth,
 }) {
-  const sendVerificationEmail = (payload) => deliverVerificationEmail({ onVerificationEmail, production }, payload)
+  // Email-only verification applies in production unless the operator opted into on-screen links (no SMTP yet).
+  const strictEmail = production && !onScreenVerification
+  const sendVerificationEmail = (payload) => deliverVerificationEmail({ onVerificationEmail, production: strictEmail }, payload)
 
   /** Rotate the session id and store the signed-in user; calls back with the public session payload. */
   function establishSession(req, user, preferredOrgId, done) {
@@ -212,7 +215,7 @@ export function registerAuthRoutes(router, {
       const emailSent = await sendVerificationEmail({ email, name, token: outcome.verificationToken })
       signUserIn(req, res, next, outcome.user, outcome.orgId, {
         statusCode: 201,
-        extra: production
+        extra: strictEmail
           ? { emailVerificationRequired: true, emailSent }
           : { emailVerificationRequired: true, verificationToken: outcome.verificationToken },
       })
@@ -262,11 +265,11 @@ export function registerAuthRoutes(router, {
     }
     const verificationToken = createVerificationTokenForUser(db, user.id)
     const emailSent = await sendVerificationEmail({ email: user.email, name: user.name, token: verificationToken })
-    if (production && !emailSent) {
+    if (strictEmail && !emailSent) {
       res.status(503).json({ error: 'Could not send the verification email. Try again later.' })
       return
     }
-    res.json(production ? { ok: true } : { ok: true, verificationToken })
+    res.json(strictEmail ? { ok: true } : { ok: true, verificationToken })
   })
 
   router.post('/auth/login', authLimiter, verifyCsrf, async (req, res, next) => {

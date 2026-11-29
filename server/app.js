@@ -31,6 +31,7 @@ export function createApp({
   setupCode,
   sessionSecret,
   production = false,
+  onScreenVerification = false,
   trustProxyHops = 0,
   distPath,
   orgName = 'Muna Workspace',
@@ -128,13 +129,14 @@ export function createApp({
     db,
     setupCode,
     production,
+    onScreenVerification,
     orgName,
     orgSlug,
     authLimiter,
     onVerificationEmail,
     oauth,
   })
-  registerPublicInvitationRoutes(router, { db, inviteLimiter, production, onVerificationEmail })
+  registerPublicInvitationRoutes(router, { db, inviteLimiter, production, onScreenVerification, onVerificationEmail })
   registerLearnerRoutes(router, { db, checkLearnerAccess: auth.checkLearnerAccess })
   registerLearnerRecordingRoutes(router, { db, checkLearnerAccess: auth.checkLearnerAccess, recordingsPath })
   registerOrganisationRoutes(router, { db, requireVerifiedEmail: auth.requireVerifiedEmail })

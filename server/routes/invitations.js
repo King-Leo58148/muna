@@ -14,7 +14,8 @@ import { deliverVerificationEmail } from '../lib/verificationEmail.js'
 import { createMemberHandlers } from './members.js'
 
 /** Register public invitation preview and acceptance routes. */
-export function registerPublicInvitationRoutes(router, { db, inviteLimiter, production = false, onVerificationEmail }) {
+export function registerPublicInvitationRoutes(router, { db, inviteLimiter, production = false, onScreenVerification = false, onVerificationEmail }) {
+  const strictEmail = production && !onScreenVerification
   router.get('/invitations/:token', inviteLimiter, (req, res) => {
     const invitation = findInvitationByToken(db, req.params.token)
     if (rejectUnusableInvitation(res, invitation)) return
@@ -207,12 +208,12 @@ export function registerPublicInvitationRoutes(router, { db, inviteLimiter, prod
       const { verificationToken, user: acceptedUser, ...body } = result
       if (verificationToken) {
         const emailSent = await deliverVerificationEmail(
-          { onVerificationEmail, production },
+          { onVerificationEmail, production: strictEmail },
           { email: acceptedUser.email, name: acceptedUser.name, token: verificationToken },
         )
         body.emailVerificationRequired = true
         body.emailSent = emailSent
-        if (!production) body.verificationToken = verificationToken
+        if (!strictEmail) body.verificationToken = verificationToken
       }
       res.status(result.alreadyMember ? 200 : 201).json(body)
     } catch (error) {
