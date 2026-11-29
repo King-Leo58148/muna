@@ -53,7 +53,7 @@ export default function SsoButtons({ returnTo = '', divider = 'or' }) {
     event.preventDefault()
     setMessage(enabled
       ? `${provider.label} sign-in hasn't been switched on for this site yet. Use your email and password for now.`
-      : 'Sign-in services are unavailable right now. Please try again shortly.')
+      : 'Google and GitHub sign-in need Muna\'s server, which is not reachable from this site right now. Please try again later.')
   }
 
   return (

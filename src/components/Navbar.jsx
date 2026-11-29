@@ -64,7 +64,7 @@ export default function Navbar({ onOpenModal }) {
           <a href="#security" onClick={closeMenu}>Exam security</a>
           <a href="#workspaces" onClick={closeMenu}>Workspaces</a>
           <a href="/faq" onClick={closeMenu}>FAQ</a>
-          <a href="#/dashboard" onClick={closeMenu}>Dashboard</a>
+           <a href="#/dashboard" onClick={closeMenu}>Dashboard</a>
           <a href="/login" onClick={closeMenu}>Log in</a>
           <button type="button" onClick={() => { closeMenu(); onOpenModal('join') }}>Join with code</button>
           <button type="button" onClick={() => { closeMenu(); onOpenModal('mentor') }}>Mentor portal</button>

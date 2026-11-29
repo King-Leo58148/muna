@@ -42,7 +42,12 @@ async function apiRequest(path, { method = 'GET', body, csrfToken, organisationI
   // A proxy or gateway may answer with HTML; never surface a JSON parse error to the user.
   const payload = await response.json().catch(() => ({}))
   if (!response.ok) {
-    const error = new Error(payload.error || fallbackMessage(response.status))
+    // Only trust a string message; hosts such as Vercel answer with `error: { code, message }` objects.
+    const serverMessage = typeof payload.error === 'string' ? payload.error : ''
+    const backendMissing = response.status === 404 && typeof payload.error !== 'string'
+    const error = new Error(serverMessage || (backendMissing
+      ? 'Muna\'s server is not reachable from this site right now. Please try again later.'
+      : fallbackMessage(response.status)))
     error.status = response.status
     error.payload = payload
     error.field = typeof payload.field === 'string' ? payload.field : null
