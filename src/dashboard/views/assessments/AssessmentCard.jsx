@@ -12,6 +12,7 @@ export default function AssessmentCard({
   onOpenExtraAttempt,
   onDownloadSeb,
   onReleaseResults,
+  onEmailResults,
 }) {
   const assignedMentees = assessment.menteeIds
     .map((menteeId) => mentees.find((mentee) => mentee.id === menteeId))
@@ -23,6 +24,11 @@ export default function AssessmentCard({
     assessment.status !== 'Draft' &&
     assessment.feedbackPolicy === 'manual' &&
     !assessment.resultsReleased
+  const resultsVisible = assessment.status !== 'Draft' && (
+    assessment.feedbackPolicy === 'immediate' ||
+    assessment.resultsReleased ||
+    assessment.feedbackPolicy === 'after_deadline' // the server checks the end time has passed
+  )
 
   return (
     <article className="assessment-row">
@@ -92,6 +98,9 @@ export default function AssessmentCard({
             )}
             {canReleaseManually && (
               <button className="small-button" onClick={() => onReleaseResults(assessment)}>Release results</button>
+            )}
+            {resultsVisible && onEmailResults && (
+              <button className="small-button" onClick={() => onEmailResults(assessment)}>Email marks</button>
             )}
             <button className="button button-secondary assessment-action-button" onClick={() => onToggleStatus(assessment)}>
               {assessment.status === 'Published' ? 'Pause' : 'Resume'}

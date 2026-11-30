@@ -9,7 +9,7 @@ import {
   validateInvitationCreate,
   validateInviteAccept,
 } from '../lib/validation.js'
-import { createVerificationTokenForUser, findInvitationByToken, rejectUnusableInvitation } from '../lib/workspaceHelpers.js'
+import { assignOpenAssessmentsToMentee, createVerificationTokenForUser, findInvitationByToken, rejectUnusableInvitation } from '../lib/workspaceHelpers.js'
 import { deliverVerificationEmail } from '../lib/verificationEmail.js'
 import { createMemberHandlers } from './members.js'
 
@@ -175,6 +175,7 @@ export function registerPublicInvitationRoutes(router, { db, inviteLimiter, prod
               user.name,
               email,
             )
+            assignOpenAssessmentsToMentee(db, freshInvite.organisation_id, menteeId)
           }
         }
 

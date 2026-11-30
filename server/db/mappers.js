@@ -164,6 +164,7 @@ export function assessmentFromRow(db, row) {
     sebConfigReady: Boolean(row.seb_config_key),
     hasSebBrowserExamKey: Boolean(row.seb_browser_exam_key),
     sebBrowserExamKey: row.seb_browser_exam_key || '',
+    assignAll: Boolean(row.assign_all),
     status: row.status,
     createdAt: row.created_at,
     updatedAt: row.updated_at,

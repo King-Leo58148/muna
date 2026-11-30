@@ -82,6 +82,7 @@ export default function AdminDashboard({ orgSlug = '' }) {
     updateAssessment: ws.updateAssessment,
     deleteAssessment: ws.deleteAssessment,
     releaseAssessmentResults: ws.releaseAssessmentResults,
+    emailAssessmentResults: ws.emailAssessmentResults,
     grantExtraAttempts: ws.grantExtraAttempts,
     createMentee: ws.createMentee,
     updateMentee: ws.updateMentee,

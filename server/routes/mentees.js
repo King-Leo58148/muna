@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { menteeFromRow } from '../db.js'
 import { verifyCsrf } from '../middleware/auth.js'
 import { pagination, validateMentee } from '../lib/validation.js'
+import { assignOpenAssessmentsToMentee } from '../lib/workspaceHelpers.js'
 
 /** Register organisation-scoped mentee roster CRUD routes. */
 export function registerMenteeRoutes(router, db) {
@@ -35,6 +36,7 @@ export function registerMenteeRoutes(router, db) {
     }
     const mentee = { id: `M-${randomUUID().slice(0, 8).toUpperCase()}`, organisationId: req.org.id, name, email }
     db.prepare('INSERT INTO mentees (id, organisation_id, name, email) VALUES (?, ?, ?, ?)').run(mentee.id, req.org.id, name, email)
+    assignOpenAssessmentsToMentee(db, req.org.id, mentee.id)
     res.status(201).json({ mentee: menteeFromRow({ ...mentee }) })
   })
 

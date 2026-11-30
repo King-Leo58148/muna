@@ -53,6 +53,27 @@ function invitationContent({ role, organisationName, inviterName, link }) {
   }
 }
 
+function resultContent({ name, assessmentTitle, organisationName, earned, max, pending, link }) {
+  const percent = max > 0 ? Math.round((earned / max) * 100) : 0
+  const scoreLine = `${earned} / ${max} marks (${percent}%)`
+  const pendingLine = pending ? 'Some written answers are still being marked, so this score may go up.' : ''
+  const where = organisationName ? ` in ${organisationName}` : ''
+  return {
+    subject: `Your result: ${assessmentTitle}`,
+    text: [
+      `Hi ${name || 'there'},`,
+      '',
+      `Your result for "${assessmentTitle}"${where} is ready.`,
+      `Score: ${scoreLine}`,
+      pendingLine,
+      '',
+      'See your answers and feedback:',
+      link,
+    ].filter((line) => line !== null).join('\n'),
+    html: `<p>Hi ${escapeHtml(name || 'there')},</p><p>Your result for <strong>${escapeHtml(assessmentTitle)}</strong>${escapeHtml(where)} is ready.</p><p style="font-size:20px"><strong>${escapeHtml(scoreLine)}</strong></p>${pendingLine ? `<p>${escapeHtml(pendingLine)}</p>` : ''}<p><a href="${escapeHtml(link)}">See your answers and feedback</a></p>`,
+  }
+}
+
 /**
  * Create a mailer that sends verification and invitation emails.
  *
@@ -75,6 +96,8 @@ export function createMailer({
   const mailTransport = transport || (enabled
     ? nodemailer.createTransport({
       host,
+      pool: true, // reuse one connection when emailing a whole class their results
+      maxConnections: 3,
       port: Number(port),
       secure: Boolean(secure),
       auth: user ? { user, pass } : undefined,
@@ -110,6 +133,10 @@ export function createMailer({
     async sendInvitationEmail({ email, token, acceptPath, role, organisationName, inviterName }) {
       const link = buildInvitationLink(appBaseUrl, acceptPath, token)
       return deliver({ to: email, link, ...invitationContent({ role, organisationName, inviterName, link }) })
+    },
+    async sendResultEmail({ email, menteeId, assessmentId, ...details }) {
+      const link = `${normalizeBaseUrl(appBaseUrl)}/#/learner?menteeId=${encodeURIComponent(menteeId)}&assessmentId=${encodeURIComponent(assessmentId)}`
+      return deliver({ to: email, link, ...resultContent({ ...details, link }) })
     },
   }
 }

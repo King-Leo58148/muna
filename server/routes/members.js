@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { memberFromRow } from '../db.js'
 import { INVITABLE_ROLES, MEMBER_STATUSES, pagination } from '../lib/validation.js'
+import { assignOpenAssessmentsToMentee } from '../lib/workspaceHelpers.js'
 
 /** Build org-scoped member management handlers. */
 export function createMemberHandlers(db) {
@@ -79,12 +80,14 @@ export function createMemberHandlers(db) {
       if (nextRole === 'Mentee') {
         const existingMentee = db.prepare('SELECT id FROM mentees WHERE organisation_id = ? AND lower(email) = ?').get(orgId, existing.email.toLowerCase())
         if (!existingMentee) {
+          const newMenteeId = `M-${randomUUID().slice(0, 8).toUpperCase()}`
           db.prepare('INSERT INTO mentees (id, organisation_id, name, email) VALUES (?, ?, ?, ?)').run(
-            `M-${randomUUID().slice(0, 8).toUpperCase()}`,
+            newMenteeId,
             orgId,
             existing.name,
             existing.email.toLowerCase(),
           )
+          assignOpenAssessmentsToMentee(db, orgId, newMenteeId)
         }
       }
     })

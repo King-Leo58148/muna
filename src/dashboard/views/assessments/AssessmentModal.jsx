@@ -41,10 +41,10 @@ export default function AssessmentModal({
                 onChange={(event) => setForm({ ...form, timeLimitMinutes: event.target.value })}
               />
             </label>
-            <label className="form-label">Available from <span className="assessment-optional">(optional)</span>
+            <label className="form-label">Start time <span className="assessment-optional">(exam opens)</span>
               <input type="datetime-local" value={form.availableFrom} onChange={(event) => setForm({ ...form, availableFrom: event.target.value })} />
             </label>
-            <label className="form-label">Available until <span className="assessment-optional">(optional)</span>
+            <label className="form-label">End time <span className="assessment-optional">(exam closes)</span>
               <input type="datetime-local" value={form.availableUntil} onChange={(event) => setForm({ ...form, availableUntil: event.target.value })} />
             </label>
             <label className="form-label">Navigation policy
@@ -53,11 +53,11 @@ export default function AssessmentModal({
                 <option value="sequential">Sequential (in order)</option>
               </select>
             </label>
-            <label className="form-label">Feedback release
+            <label className="form-label">When mentees see their marks
               <select value={form.feedbackPolicy} onChange={(event) => setForm({ ...form, feedbackPolicy: event.target.value })}>
-                <option value="immediate">Immediately after submit</option>
-                <option value="after_deadline">After availability end date</option>
-                <option value="manual">Manual mentor release</option>
+                <option value="immediate">Right after they submit</option>
+                <option value="after_deadline">After the end time</option>
+                <option value="manual">Only when I release them</option>
               </select>
             </label>
             <label className="form-label">Security profile
@@ -142,11 +142,15 @@ export default function AssessmentModal({
             )) : <p className="assessment-choice-empty">Add questions to the question bank before creating an assessment.</p>}
           </fieldset>
           <fieldset className="assessment-choice-group">
-            <legend>Assign to mentees <span>{form.menteeIds.length} selected</span></legend>
-            {mentees.map((mentee) => (
+            <legend>Assign to mentees <span>{form.assignAll ? 'Everyone' : `${form.menteeIds.length} selected`}</span></legend>
+            <label className={`assessment-choice ${form.assignAll ? 'assessment-choice-selected' : ''}`}>
+              <input type="checkbox" checked={Boolean(form.assignAll)} onChange={(event) => setForm({ ...form, assignAll: event.target.checked })} />
+              <span><strong>All mentees</strong><small>Everyone in this workspace, including mentees who join later with your invite code.</small></span>
+            </label>
+            {!form.assignAll && mentees.map((mentee) => (
               <label className={`assessment-choice ${form.menteeIds.includes(mentee.id) ? 'assessment-choice-selected' : ''}`} key={mentee.id}>
                 <input type="checkbox" checked={form.menteeIds.includes(mentee.id)} onChange={() => onToggleSelection('menteeIds', mentee.id)} />
-                <span><strong>{mentee.name}</strong><small>{mentee.email}</small></span>
+                <span><strong>{mentee.name}</strong><small>{mentee.id} · {mentee.email}</small></span>
               </label>
             ))}
           </fieldset>

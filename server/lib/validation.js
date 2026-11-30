@@ -64,8 +64,9 @@ export function validateAssessment(input) {
   }
   if (new Set(questionIds).size !== questionIds.length) return 'A question cannot be added more than once.'
   const menteeIds = input.menteeIds
-  if (!Array.isArray(menteeIds) || menteeIds.length === 0 || menteeIds.length > 500 || menteeIds.some((id) => typeof id !== 'string' || !id)) {
-    return 'Assign the assessment to between 1 and 500 mentees.'
+  const minMentees = input.assignAll ? 0 : 1
+  if (!Array.isArray(menteeIds) || menteeIds.length < minMentees || menteeIds.length > 500 || menteeIds.some((id) => typeof id !== 'string' || !id)) {
+    return 'Assign the assessment to between 1 and 500 mentees, or to all mentees.'
   }
   if (new Set(menteeIds).size !== menteeIds.length) return 'A mentee cannot be assigned more than once.'
   const maxAttempts = input.maxAttempts ?? 3
@@ -144,6 +145,7 @@ export function normalizeAssessmentSettings(input) {
     securityMode,
     requireFullscreen: input.requireFullscreen ? 1 : 0,
     sebBrowserExamKey,
+    assignAll: input.assignAll ? 1 : 0,
   }
 }
 
@@ -184,8 +186,8 @@ export function validateInvitationCreate(input) {
     if (!isValidEmail(email)) return 'A valid recipient email address is required.'
   } else {
     const maxUses = Number(input.maxUses ?? 10)
-    if (!Number.isInteger(maxUses) || maxUses < 1 || maxUses > 100) {
-      return 'Maximum uses must be a whole number between 1 and 100.'
+    if (!Number.isInteger(maxUses) || maxUses < 1 || maxUses > 1000) {
+      return 'Maximum uses must be a whole number between 1 and 1000.'
     }
   }
   return null

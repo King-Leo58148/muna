@@ -113,3 +113,19 @@ export function rejectUnusableInvitation(res, invitationRow) {
   }
   return false
 }
+
+/** Assign every "all mentees" assessment in the organisation to a newly created mentee. */
+export function assignOpenAssessmentsToMentee(db, organisationId, menteeId) {
+  db.prepare(`
+    INSERT OR IGNORE INTO assessment_assignments (assessment_id, mentee_id, assigned_at)
+    SELECT id, ?, ? FROM assessments WHERE organisation_id = ? AND assign_all = 1
+  `).run(menteeId, new Date().toISOString(), organisationId)
+}
+
+/** Assign an "all mentees" assessment to everyone currently in the organisation's roster. */
+export function assignAssessmentToAllMentees(db, organisationId, assessmentId) {
+  db.prepare(`
+    INSERT OR IGNORE INTO assessment_assignments (assessment_id, mentee_id, assigned_at)
+    SELECT ?, id, ? FROM mentees WHERE organisation_id = ?
+  `).run(assessmentId, new Date().toISOString(), organisationId)
+}

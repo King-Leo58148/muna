@@ -4,7 +4,8 @@ import { assessmentFromRow } from '../db.js'
 import { verifyCsrf } from '../middleware/auth.js'
 import { buildSebConfigPlist } from '../lib/seb.js'
 import { normalizeAssessmentSettings, pagination, validateAssessment } from '../lib/validation.js'
-import { logAudit } from '../lib/workspaceHelpers.js'
+import { assignAssessmentToAllMentees, logAudit } from '../lib/workspaceHelpers.js'
+import { resultsAreVisible } from '../lib/assessmentDelivery.js'
 
 /**
  * Store camera, strike-limit and password settings. Passwords are bcrypt-hashed and never returned.
@@ -27,7 +28,7 @@ function applyProctoringSettings(db, assessmentId, body) {
 }
 
 /** Register organisation-scoped assessment authoring, SEB, and publishing routes. */
-export function registerAssessmentRoutes(router, db) {
+export function registerAssessmentRoutes(router, db, { onResultEmail } = {}) {
   router.get('/assessments', (req, res) => {
     const { page, limit, offset } = pagination(req)
     const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : ''
@@ -55,7 +56,9 @@ export function registerAssessmentRoutes(router, db) {
     const questionPlaceholders = questionIds.map(() => '?').join(', ')
     const menteePlaceholders = menteeIds.map(() => '?').join(', ')
     const foundQuestions = db.prepare(`SELECT COUNT(*) AS count FROM questions WHERE organisation_id = ? AND id IN (${questionPlaceholders})`).get(req.org.id, ...questionIds).count
-    const foundMentees = db.prepare(`SELECT COUNT(*) AS count FROM mentees WHERE organisation_id = ? AND id IN (${menteePlaceholders})`).get(req.org.id, ...menteeIds).count
+    const foundMentees = menteeIds.length
+      ? db.prepare(`SELECT COUNT(*) AS count FROM mentees WHERE organisation_id = ? AND id IN (${menteePlaceholders})`).get(req.org.id, ...menteeIds).count
+      : 0
     if (foundQuestions !== questionIds.length || foundMentees !== menteeIds.length) {
       res.status(400).json({ error: 'Choose existing questions and mentees from this workspace.' })
       return
@@ -95,6 +98,8 @@ export function registerAssessmentRoutes(router, db) {
       questionIds.forEach((questionId, index) => insertQuestion.run(assessmentId, questionId, index))
       const insertAssignment = db.prepare('INSERT INTO assessment_assignments (assessment_id, mentee_id, assigned_at) VALUES (?, ?, ?)')
       menteeIds.forEach((menteeId) => insertAssignment.run(assessmentId, menteeId, now))
+      db.prepare('UPDATE assessments SET assign_all = ? WHERE id = ?').run(settings.assignAll, assessmentId)
+      if (settings.assignAll) assignAssessmentToAllMentees(db, req.org.id, assessmentId)
     })
     insertAssessment()
     applyProctoringSettings(db, assessmentId, req.body)
@@ -179,6 +184,70 @@ export function registerAssessmentRoutes(router, db) {
     res.set('Content-Type', 'application/seb; charset=utf-8')
     res.set('Content-Disposition', `attachment; filename="muna-${assessment.id}.seb"`)
     res.send(plist)
+  })
+
+  /** Email every mentee who submitted their best score. Only allowed once results are visible to mentees. */
+  router.post('/assessments/:id/email-results', verifyCsrf, async (req, res, next) => {
+    try {
+      const assessment = db.prepare('SELECT * FROM assessments WHERE id = ? AND organisation_id = ?').get(req.params.id, req.org.id)
+      if (!assessment) {
+        res.status(404).json({ error: 'Assessment not found.' })
+        return
+      }
+      if (!onResultEmail) {
+        res.status(503).json({ error: 'Email is not set up yet. Add SMTP_URL and SMTP_FROM (a free Gmail or Brevo account works) to send results by email.' })
+        return
+      }
+      if (!resultsAreVisible(assessment)) {
+        res.status(409).json({ error: 'Release the results first; mentees cannot see them yet.' })
+        return
+      }
+      // Best submitted attempt per mentee.
+      const rows = db.prepare(`
+        SELECT m.id AS menteeId, m.name, m.email, t.earned_points AS earned, t.max_points AS max, t.grading_status AS gradingStatus
+        FROM mentees m
+        JOIN assessment_attempts t ON t.mentee_id = m.id AND t.assessment_id = ? AND t.status != 'in_progress'
+        WHERE m.organisation_id = ?
+          AND t.id = (
+            SELECT id FROM assessment_attempts x
+            WHERE x.mentee_id = m.id AND x.assessment_id = t.assessment_id AND x.status != 'in_progress'
+            ORDER BY CASE WHEN x.max_points > 0 THEN x.earned_points * 1.0 / x.max_points ELSE 0 END DESC, x.submitted_at DESC
+            LIMIT 1
+          )
+      `).all(assessment.id, req.org.id)
+      const organisationName = db.prepare('SELECT name FROM organisations WHERE id = ?').get(req.org.id)?.name || ''
+      let sent = 0
+      let failed = 0
+      // Small batches keep a whole class inside the serverless time limit without flooding the SMTP server.
+      for (let i = 0; i < rows.length; i += 5) {
+        const outcomes = await Promise.all(rows.slice(i, i + 5).map((row) => onResultEmail({
+          email: row.email,
+          name: row.name,
+          menteeId: row.menteeId,
+          assessmentId: assessment.id,
+          assessmentTitle: assessment.title,
+          organisationName,
+          earned: Math.round(row.earned * 100) / 100,
+          max: Math.round(row.max * 100) / 100,
+          pending: row.gradingStatus !== 'Graded',
+        }).catch(() => ({ delivered: false }))))
+        for (const outcome of outcomes) {
+          if (outcome?.delivered) sent += 1
+          else failed += 1
+        }
+      }
+      logAudit(db, {
+        organisationId: req.org.id,
+        actor: req.session.user.name,
+        action: 'email_results',
+        entityType: 'assessment',
+        entityId: assessment.id,
+        detail: { title: assessment.title, sent, failed },
+      })
+      res.json({ sent, failed })
+    } catch (error) {
+      next(error)
+    }
   })
 
   router.post('/assessments/:id/release-results', verifyCsrf, (req, res) => {
@@ -269,7 +338,9 @@ export function registerAssessmentRoutes(router, db) {
     const questionPlaceholders = req.body.questionIds.map(() => '?').join(', ')
     const menteePlaceholders = req.body.menteeIds.map(() => '?').join(', ')
     const foundQuestions = db.prepare(`SELECT COUNT(*) AS count FROM questions WHERE organisation_id = ? AND id IN (${questionPlaceholders})`).get(req.org.id, ...req.body.questionIds).count
-    const foundMentees = db.prepare(`SELECT COUNT(*) AS count FROM mentees WHERE organisation_id = ? AND id IN (${menteePlaceholders})`).get(req.org.id, ...req.body.menteeIds).count
+    const foundMentees = req.body.menteeIds.length
+      ? db.prepare(`SELECT COUNT(*) AS count FROM mentees WHERE organisation_id = ? AND id IN (${menteePlaceholders})`).get(req.org.id, ...req.body.menteeIds).count
+      : 0
     if (foundQuestions !== req.body.questionIds.length || foundMentees !== req.body.menteeIds.length) {
       res.status(400).json({ error: 'Choose existing questions and mentees from this workspace.' })
       return
@@ -308,6 +379,8 @@ export function registerAssessmentRoutes(router, db) {
       req.body.questionIds.forEach((questionId, index) => insertQuestion.run(req.params.id, questionId, index))
       const insertAssignment = db.prepare('INSERT INTO assessment_assignments (assessment_id, mentee_id, assigned_at) VALUES (?, ?, ?)')
       req.body.menteeIds.forEach((menteeId) => insertAssignment.run(req.params.id, menteeId, now))
+      db.prepare('UPDATE assessments SET assign_all = ? WHERE id = ?').run(settings.assignAll, req.params.id)
+      if (settings.assignAll) assignAssessmentToAllMentees(db, req.org.id, req.params.id)
     })
     updateAssessment()
     applyProctoringSettings(db, req.params.id, req.body)

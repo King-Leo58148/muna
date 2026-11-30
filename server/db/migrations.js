@@ -181,6 +181,8 @@ export function runMigrations(db) {
   // Added after the rebuilds above so a rebuilt assessment_attempts table still gains these columns.
   ensureColumn('assessment_attempts', 'session_fingerprint', 'TEXT')
   ensureColumn('assessment_attempts', 'furthest_position', 'INTEGER NOT NULL DEFAULT 0')
+  // 1 = every mentee in the workspace, including ones who join later, is assigned automatically.
+  ensureColumn('assessments', 'assign_all', 'INTEGER NOT NULL DEFAULT 0')
 
   // Rebuild security_events when its event_type CHECK predates the current integrity event list.
   const eventsTableSql = db.prepare(

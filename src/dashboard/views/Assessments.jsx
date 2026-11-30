@@ -21,12 +21,14 @@ export default function Assessments({ dashboard }) {
     deleteAssessment,
     updateAssessmentStatus,
     releaseAssessmentResults,
+    emailAssessmentResults,
     grantExtraAttempts,
   } = dashboard
   const [modalOpen, setModalOpen] = useState(false)
   const [form, setForm] = useState(newAssessmentForm)
   const [formError, setFormError] = useState('')
   const [viewError, setViewError] = useState('')
+  const [viewNotice, setViewNotice] = useState('')
   const [editingAssessmentId, setEditingAssessmentId] = useState(null)
   const [extraModalAssessment, setExtraModalAssessment] = useState(null)
   const [extraForm, setExtraForm] = useState({ menteeId: '', extraAttempts: '1', reason: '' })
@@ -61,7 +63,10 @@ export default function Assessments({ dashboard }) {
     event.preventDefault()
     if (!form.title.trim()) return setFormError('Add an assessment title.')
     if (form.questionIds.length === 0) return setFormError('Choose at least one question from the question bank.')
-    if (form.menteeIds.length === 0) return setFormError('Assign the assessment to at least one mentee.')
+    if (!form.assignAll && form.menteeIds.length === 0) return setFormError('Choose "All mentees" or pick at least one mentee.')
+    if (form.availableFrom && form.availableUntil && new Date(form.availableUntil) <= new Date(form.availableFrom)) {
+      return setFormError('The end time must be after the start time.')
+    }
     if (form.timeLimitMinutes !== '' && !(Number.isInteger(Number(form.timeLimitMinutes)) && Number(form.timeLimitMinutes) >= 1 && Number(form.timeLimitMinutes) <= 300)) {
       return setFormError('Time limit must be a whole number of minutes between 1 and 300.')
     }
@@ -94,10 +99,28 @@ export default function Assessments({ dashboard }) {
     }
   }
 
+  async function handleEmailResults(assessment) {
+    setViewError('')
+    setViewNotice('Sending marks by email…')
+    try {
+      const { sent, failed } = await emailAssessmentResults(assessment.id)
+      setViewNotice(sent === 0 && failed === 0
+        ? 'No mentee has submitted this assessment yet, so no emails were sent.'
+        : `Emailed marks to ${sent} mentee${sent === 1 ? '' : 's'}${failed ? `; ${failed} could not be sent` : ''}.`)
+    } catch (error) {
+      setViewNotice('')
+      setViewError(error.message)
+    }
+  }
+
   async function handleReleaseResults(assessment) {
     setViewError('')
+    setViewNotice('')
+    if (!window.confirm(`Release results for "${assessment.title}"? Mentees will be able to see their marks.`)) return
     try {
       await releaseAssessmentResults(assessment.id)
+      if (window.confirm('Results released. Also email each mentee their marks now?')) await handleEmailResults(assessment)
+      else setViewNotice('Results released. Mentees can now see their marks.')
     } catch (error) {
       setViewError(error.message)
     }
@@ -199,6 +222,7 @@ export default function Assessments({ dashboard }) {
         <strong>Attempt limit:</strong> New assessments allow up to <strong>3 attempts per mentee</strong> by default. Mentors can also grant audited extra attempts for technical incidents or accommodations.
       </div>
       {viewError && <p className="inline-message error-message" role="alert">{viewError}</p>}
+      {viewNotice && <p className="inline-message" role="status">{viewNotice}</p>}
 
       <section className="panel assessment-list-panel">
         <div className="panel-heading">
@@ -218,6 +242,7 @@ export default function Assessments({ dashboard }) {
                 onOpenExtraAttempt={openExtraAttemptModal}
                 onDownloadSeb={downloadSebConfig}
                 onReleaseResults={handleReleaseResults}
+                onEmailResults={handleEmailResults}
               />
             ))}
           </div>

@@ -180,6 +180,10 @@ export function useDashboardWorkspace(orgSlug = '') {
     setAssessments((current) => current.map((assessment) => assessment.id === assessmentId ? response.assessment : assessment))
   })
 
+  const emailAssessmentResults = (assessmentId) => withAuth(async () => (
+    apiRequest(`/assessments/${encodeURIComponent(assessmentId)}/email-results`, { method: 'POST', csrfToken })
+  ))
+
   const grantExtraAttempts = (assessmentId, input) => withAuth(async () => {
     const response = await apiRequest(`/assessments/${encodeURIComponent(assessmentId)}/extra-attempts`, { method: 'POST', body: input, csrfToken })
     setAssessments((current) => current.map((assessment) => assessment.id === assessmentId ? response.assessment : assessment))
@@ -344,6 +348,7 @@ export function useDashboardWorkspace(orgSlug = '') {
     updateAssessment,
     deleteAssessment,
     releaseAssessmentResults,
+    emailAssessmentResults,
     grantExtraAttempts,
     createMentee,
     updateMentee,

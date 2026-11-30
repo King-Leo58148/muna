@@ -242,6 +242,18 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
     return payload
   }, [menteeId, selectedId, loadAssessments, finishAttempt])
 
+  // A mentee waiting before the start time sees the exam unlock without reloading the page.
+  useEffect(() => {
+    if (activeAttempt || !selected || !menteeId) return undefined
+    const boundary = selected.availabilityState === 'upcoming' ? selected.availableFrom
+      : selected.availabilityState === 'open' ? selected.availableUntil : null
+    if (!boundary) return undefined
+    const wait = Date.parse(boundary) - Date.now() + 1500
+    if (!Number.isFinite(wait)) return undefined
+    const timer = window.setTimeout(() => loadAssessments(menteeId, selected.id), Math.min(Math.max(wait, 1000), 60_000))
+    return () => window.clearTimeout(timer)
+  }, [activeAttempt, selected, menteeId, loadAssessments])
+
   useEffect(() => {
     if (!activeAttempt?.id || timeUp) return undefined
     const timer = window.setTimeout(() => {
@@ -633,6 +645,9 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
         <Brand />
         <p className="eyebrow">MENTEE ASSESSMENT</p>
         <h1>{canAttempt ? 'Your assessments' : 'Assessment preview'}</h1>
+        {canAttempt && menteeId && !showMenteeForm && !activeAttempt && (
+          <p className="learner-id-badge">Your mentee ID <code>{menteeId}</code></p>
+        )}
 
         {showMenteeForm && (
           <form onSubmit={(event) => { event.preventDefault(); setResult(null); loadAssessments(menteeId, selectedId) }}>

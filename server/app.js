@@ -38,6 +38,7 @@ export function createApp({
   orgSlug = 'muna-workspace',
   onVerificationEmail,
   onInvitationEmail,
+  onResultEmail,
   oauth = { providers: {} },
   questionGenerator = null,
   recordingsPath = null,
@@ -146,7 +147,7 @@ export function createApp({
 
   registerQuestionRoutes(router, db, { questionGenerator })
   registerMenteeRoutes(router, db)
-  registerAssessmentRoutes(router, db)
+  registerAssessmentRoutes(router, db, { onResultEmail })
   registerReviewRoutes(router, db)
   registerReportRoutes(router, db)
   registerRecordingReviewRoutes(router, { db, recordingsPath })

@@ -17,7 +17,7 @@ export default function Invitations({ dashboard }) {
   const [email, setEmail] = useState('')
   const [role, setRole] = useState('Mentee')
   const [days, setDays] = useState('7')
-  const [maxUses, setMaxUses] = useState('10')
+  const [maxUses, setMaxUses] = useState('200')
   const [created, setCreated] = useState(null)
   const [copyMessage, setCopyMessage] = useState('')
   const [error, setError] = useState('')
@@ -99,7 +99,7 @@ export default function Invitations({ dashboard }) {
             <div className="form-row">
               <label className="form-label">Expires in<select value={days} onChange={(event) => setDays(event.target.value)}><option value="3">3 days</option><option value="7">7 days</option><option value="14">14 days</option><option value="30">30 days</option></select></label>
               {inviteType === 'code' && (
-                <label className="form-label">Max uses<input type="number" min="1" max="100" value={maxUses} onChange={(event) => setMaxUses(event.target.value)} /></label>
+                <label className="form-label">People who can join<input type="number" min="1" max="1000" value={maxUses} onChange={(event) => setMaxUses(event.target.value)} /></label>
               )}
             </div>
             <div className="invite-note"><Icon name="shield" size={15} /><span>Tokens are stored hashed on the server and validated on acceptance; email invites are single-use.</span></div>

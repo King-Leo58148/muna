@@ -382,3 +382,22 @@
     grid-template-columns: 1fr;
   }
 }
+
+.learner-id-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 12px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--accent-light);
+  border: 1px solid var(--accent-border);
+  font-size: 0.875rem;
+  color: var(--ink2);
+}
+.learner-id-badge code {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--accent);
+  user-select: all;
+}

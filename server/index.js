@@ -72,6 +72,7 @@ const app = createApp({
   distPath,
   onVerificationEmail,
   onInvitationEmail: (payload) => mailer.sendInvitationEmail(payload),
+  onResultEmail: mailer.enabled ? (payload) => mailer.sendResultEmail(payload) : undefined,
   oauth: oauthConfigFromEnv(),
   questionGenerator: createQuestionGenerator(),
   recordingsPath,
