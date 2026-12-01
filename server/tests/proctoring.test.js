@@ -255,9 +255,34 @@ test('the hosted AI generator uses the configured free provider and explains key
   const result = await generate({ topic: 'Fractions', count: 1, types: ['mcq'], difficulty: 'easy' })
   assert.equal(calls[0].url, 'https://api.groq.com/openai/v1/chat/completions')
   assert.equal(calls[0].init.headers.Authorization, 'Bearer k')
-  assert.deepEqual(result, { questions: [{ type: 'mcq' }], usage: { inputTokens: 3, outputTokens: 4 } })
+  assert.deepEqual(result, { questions: [{ type: 'mcq' }], usage: { inputTokens: 3, outputTokens: 4 }, provider: 'Groq' })
 
   const rejected = createCloudQuestionGenerator({ env: { GEMINI_API_KEY: 'bad' }, fetchImpl: async () => new Response('{}', { status: 401 }) })
   await assert.rejects(rejected({ topic: 't', count: 1, types: ['mcq'], difficulty: 'easy' }), /Google Gemini rejected the API key/)
   assert.equal(typeof createQuestionGenerator({ env: { GITHUB_MODELS_TOKEN: 't' } }), 'function')
+})
+
+test('the hosted AI generator fails over to the next free provider', async () => {
+  const { createCloudQuestionGenerator } = await import('../lib/questionGenerator.js')
+  const ok = () => new Response(JSON.stringify({ choices: [{ message: { content: '{"questions":[]}' } }] }))
+  const hosts = []
+  const generate = createCloudQuestionGenerator({
+    env: { GROQ_API_KEY: 'a', CEREBRAS_API_KEY: 'b', OPENROUTER_API_KEY: 'c', OPENROUTER_MODEL: 'x/y:free' },
+    fetchImpl: async (url, init) => {
+      hosts.push(new URL(url).host)
+      if (hosts.length === 1) return new Response('{}', { status: 429 })
+      if (hosts.length === 2) throw new TypeError('fetch failed')
+      assert.equal(JSON.parse(init.body).model, 'x/y:free')
+      return ok()
+    },
+  })
+  const result = await generate({ topic: 't', count: 1, types: ['mcq'], difficulty: 'easy' })
+  assert.deepEqual(hosts, ['api.groq.com', 'api.cerebras.ai', 'openrouter.ai'])
+  assert.equal(result.provider, 'OpenRouter')
+
+  const allBusy = createCloudQuestionGenerator({
+    env: { GROQ_API_KEY: 'a', MISTRAL_API_KEY: 'b' },
+    fetchImpl: async () => new Response('{}', { status: 429 }),
+  })
+  await assert.rejects(allBusy({ topic: 't', count: 1, types: ['mcq'], difficulty: 'easy' }), /All free AI services are busy/)
 })

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import apiRequest, { requestCsrfToken } from '../services/adminApi'
+import { ACCEPTED_FILE_TYPES, extractTextFromFile } from '../../lib/extractText'
 
 const TYPE_CHOICES = [
   { value: 'mcq', label: 'Multiple choice' },
@@ -30,9 +31,31 @@ export default function AiGenerateModal({ onClose, onAdded }) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  const [mode, setMode] = useState('topic') // 'topic' | 'file'
+  const [source, setSource] = useState(null) // { name, text, truncated }
+  const [reading, setReading] = useState(false)
+
+  async function handleFile(event) {
+    const file = event.target.files?.[0]
+    setFieldErrors({})
+    setError('')
+    if (!file) return
+    setReading(true)
+    try {
+      const { text, truncated } = await extractTextFromFile(file)
+      setSource({ name: file.name, text, truncated })
+      if (!topic.trim()) setTopic(file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').slice(0, 300))
+    } catch (readError) {
+      setSource(null)
+      setFieldErrors({ source: readError.message })
+    } finally {
+      setReading(false)
+    }
+  }
 
   function validate() {
     const errors = {}
+    if (mode === 'file' && !source) errors.source = 'Upload a file for the AI to read.'
     if (topic.trim().length < 3) errors.topic = 'Enter a topic of at least 3 characters.'
     else if (topic.trim().length > 300) errors.topic = 'Keep the topic to 300 characters or fewer.'
     const number = Number(count)
@@ -55,7 +78,11 @@ export default function AiGenerateModal({ onClose, onAdded }) {
       const result = await apiRequest('/questions/generate', {
         method: 'POST',
         csrfToken,
-        body: { topic: topic.trim(), count: Number(count), types, difficulty, ...(notes.trim() ? { notes: notes.trim() } : {}) },
+        body: {
+          topic: topic.trim(), count: Number(count), types, difficulty,
+          ...(notes.trim() ? { notes: notes.trim() } : {}),
+          ...(mode === 'file' && source ? { source: source.text } : {}),
+        },
       })
       setDrafts(result.questions)
       setChosen(result.questions.map((_, index) => index))
@@ -101,7 +128,24 @@ export default function AiGenerateModal({ onClose, onAdded }) {
 
         {drafts.length === 0 ? (
           <form className="ai-generate-form" onSubmit={generate} noValidate>
-            <label className="form-label">Topic
+            <div className="ai-mode-toggle" role="radiogroup" aria-label="Where questions come from">
+              <label className={`radio-pill ${mode === 'topic' ? 'radio-pill-active' : ''}`}><input type="radio" name="ai-mode" checked={mode === 'topic'} onChange={() => { setMode('topic'); setFieldErrors({}) }} />From a topic</label>
+              <label className={`radio-pill ${mode === 'file' ? 'radio-pill-active' : ''}`}><input type="radio" name="ai-mode" checked={mode === 'file'} onChange={() => { setMode('file'); setFieldErrors({}) }} />From a file (notes, slides, PDF)</label>
+            </div>
+            {mode === 'file' && (
+              <div className={`ai-file-drop ${source ? 'ai-file-drop-ready' : ''}`}>
+                <label className="form-label">Study material
+                  <input type="file" accept={ACCEPTED_FILE_TYPES} onChange={handleFile} disabled={reading || busy} />
+                </label>
+                <small>
+                  {reading ? 'Reading file…'
+                    : source ? `✓ ${source.name}: ${source.text.length.toLocaleString()} characters read${source.truncated ? ' (long file, the first part is used)' : ''}.`
+                      : 'PDF, Word (.docx), PowerPoint (.pptx) or text. The AI writes questions only from this material. The file stays on your computer; only its text is sent.'}
+                </small>
+                {fieldErrors.source && <span className="form-error" role="alert">{fieldErrors.source}</span>}
+              </div>
+            )}
+            <label className="form-label">{mode === 'file' ? 'Title / topic' : 'Topic'}
               <input
                 value={topic}
                 maxLength={300}
@@ -132,7 +176,10 @@ export default function AiGenerateModal({ onClose, onAdded }) {
               </label>
               <label className="form-label">Difficulty
                 <select value={difficulty} onChange={(event) => setDifficulty(event.target.value)}>
-                  {['Mixed', 'Easy', 'Medium', 'Hard'].map((level) => <option key={level}>{level}</option>)}
+                  <option value="Mixed">Mix (easy, medium and hard)</option>
+                  <option value="Easy">Easy</option>
+                  <option value="Medium">Medium</option>
+                  <option value="Hard">Hard</option>
                 </select>
               </label>
             </div>
@@ -143,7 +190,7 @@ export default function AiGenerateModal({ onClose, onAdded }) {
             {error && !Object.keys(fieldErrors).length && <p className="inline-message error-message" role="alert">{error}</p>}
             <div className="modal-actions">
               <button type="button" className="button button-secondary" onClick={onClose}>Cancel</button>
-              <button type="submit" className="button button-primary" disabled={busy}>{busy ? 'Generating… this can take a minute' : 'Generate drafts'}</button>
+              <button type="submit" className="button button-primary" disabled={busy || reading}>{busy ? 'Generating… this can take a minute' : 'Generate drafts'}</button>
             </div>
           </form>
         ) : (

@@ -4,7 +4,7 @@ import { normalizeQuestionInput, validateQuestion } from '../question-utils.js'
 import { pagination } from '../lib/validation.js'
 import { addQuestion } from '../lib/workspaceHelpers.js'
 import rateLimit from 'express-rate-limit'
-import { GENERATABLE_TYPES, GeneratorError, MAX_GENERATED_QUESTIONS, draftToQuestionInput } from '../lib/questionGenerator.js'
+import { GENERATABLE_TYPES, GeneratorError, MAX_GENERATED_QUESTIONS, MAX_SOURCE_CHARS, draftToQuestionInput } from '../lib/questionGenerator.js'
 
 /** Validate an AI generation request, returning `{ error, field }` for the first problem found. */
 export function validateGenerateRequest(body) {
@@ -23,6 +23,11 @@ export function validateGenerateRequest(body) {
   if (!['Easy', 'Medium', 'Hard', 'Mixed'].includes(difficulty)) return { error: 'Difficulty must be Easy, Medium, Hard, or Mixed.', field: 'difficulty' }
   if (body.notes !== undefined && (typeof body.notes !== 'string' || body.notes.length > 500)) {
     return { error: 'Keep notes to 500 characters or fewer.', field: 'notes' }
+  }
+  if (body.source !== undefined && typeof body.source !== 'string') return { error: 'The uploaded material could not be read.', field: 'source' }
+  // The browser trims files to MAX_SOURCE_CHARS; allow some slack, refuse anything far bigger.
+  if (typeof body.source === 'string' && body.source.length > MAX_SOURCE_CHARS * 2) {
+    return { error: 'The uploaded material is too long. Upload a shorter file or a single chapter.', field: 'source' }
   }
   return null
 }
@@ -59,6 +64,7 @@ export function registerQuestionRoutes(router, db, { questionGenerator = null } 
         types,
         difficulty: req.body.difficulty ?? 'Mixed',
         notes: typeof req.body.notes === 'string' ? req.body.notes.trim() : '',
+        source: typeof req.body.source === 'string' ? req.body.source : '',
       })
       const tags = [topic.slice(0, 40)]
       const drafts = []

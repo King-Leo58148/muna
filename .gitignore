@@ -38,3 +38,4 @@ public/mediapipe/wasm/
 
 # Vercel CLI link + deploy secrets
 .vercel
+.env*

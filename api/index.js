@@ -1,6 +1,6 @@
 // Vercel serverless entry: runs the Muna API on Vercel with the database on Turso (free, no card).
 // Required Vercel environment variables: SESSION_SECRET, SETUP_CODE, TURSO_DATABASE_URL, TURSO_AUTH_TOKEN.
-// Optional: GROQ_API_KEY or GEMINI_API_KEY or GITHUB_MODELS_TOKEN (free AI questions), SMTP_URL + SMTP_FROM (real emails), GOOGLE_/GITHUB_CLIENT_ID + _SECRET (SSO), APP_ORIGIN.
+// Optional: GROQ_API_KEY, CEREBRAS_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY, MISTRAL_API_KEY, GITHUB_MODELS_TOKEN (free AI questions, failover in that order), SMTP_URL + SMTP_FROM (real emails), GOOGLE_/GITHUB_CLIENT_ID + _SECRET (SSO), APP_ORIGIN.
 import { mkdirSync } from 'node:fs'
 import process from 'node:process'
 import { createApp } from '../server/app.js'
@@ -50,6 +50,7 @@ function buildHandler() {
       ? createVerificationEmailSender({ appOrigin: env.APP_ORIGIN, smtpUrl: env.SMTP_URL, from: env.SMTP_FROM })
       : undefined,
     onInvitationEmail: (payload) => mailer.sendInvitationEmail(payload),
+    onResultEmail: mailer.enabled ? (payload) => mailer.sendResultEmail(payload) : undefined,
     oauth: oauthConfigFromEnv(),
     questionGenerator: createCloudQuestionGenerator({ env }),
     recordingsPath: '/tmp/muna/recordings',

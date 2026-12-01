@@ -2,6 +2,18 @@ import process from 'node:process'
 
 export const GENERATABLE_TYPES = ['mcq', 'multi_select', 'true_false', 'short_answer', 'theory']
 export const MAX_GENERATED_QUESTIONS = 20
+/** Longest uploaded-material excerpt sent to the AI; keeps requests inside free-tier limits and Vercel's 30 s. */
+export const MAX_SOURCE_CHARS = 12_000
+
+/** Prompt lines for questions written from a mentor's uploaded material, or nothing. */
+function sourceLines(source) {
+  const text = typeof source === 'string' ? source.trim().slice(0, MAX_SOURCE_CHARS) : ''
+  if (!text) return []
+  return [
+    'Write every question ONLY from the source material below. Do not use facts that are not in it.',
+    '<source>', text, '</source>',
+  ]
+}
 
 // Kept short and stable so every request shares the same cacheable prefix and spends few input tokens.
 const SYSTEM_PROMPT = `You write assessment questions for mentors. Return only JSON matching the schema.
@@ -115,7 +127,7 @@ export function createOllamaQuestionGenerator({ env = process.env, fetchImpl = g
     return model
   }
 
-  return async function generateQuestions({ topic, count, types, difficulty, notes }) {
+  return async function generateQuestions({ topic, count, types, difficulty, notes, source }) {
     const model = await resolveModel()
     const request = [
       `Topic: ${topic}`,
@@ -123,6 +135,7 @@ export function createOllamaQuestionGenerator({ env = process.env, fetchImpl = g
       `Types (spread evenly): ${types.join(', ')}`,
       `Difficulty: ${difficulty}`,
       notes ? `Mentor notes: ${notes}` : '',
+      ...sourceLines(source),
     ].filter(Boolean).join('\n')
 
     let response
@@ -171,88 +184,126 @@ export function createOllamaQuestionGenerator({ env = process.env, fetchImpl = g
 }
 
 /**
- * Free hosted AI providers with OpenAI-compatible chat APIs. Each needs only an API key, no card:
- * - Groq: console.groq.com/keys
+ * Free hosted AI providers with OpenAI-compatible chat APIs. Each needs only an API key, no card.
+ * Set as many keys as you like: Muna tries them in this order and moves on to the next one when a
+ * provider hits its free limit, is down, or rejects its key, so mentors rarely see a failure.
+ * - Groq: console.groq.com/keys (fastest, generous free tier)
+ * - Cerebras: cloud.cerebras.ai (very fast, generous free tier)
  * - Google Gemini: aistudio.google.com/apikey
- * - GitHub Models (same family as Copilot): github.com/settings/tokens, a token with the "models" permission
+ * - OpenRouter: openrouter.ai/keys (free ":free" models)
+ * - Mistral: console.mistral.ai/api-keys (free "Experiment" plan)
+ * - GitHub Models (same family as Copilot): github.com/settings/personal-access-tokens, "Models: read"
+ * Each provider's model can be changed with <PROVIDER>_MODEL, e.g. GROQ_MODEL.
  */
 export const CLOUD_PROVIDERS = {
-  groq: { keyVar: 'GROQ_API_KEY', label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile' },
-  gemini: { keyVar: 'GEMINI_API_KEY', label: 'Google Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash' },
-  github: { keyVar: 'GITHUB_MODELS_TOKEN', label: 'GitHub Models', baseUrl: 'https://models.github.ai/inference', model: 'openai/gpt-4.1-mini' },
+  groq: { keyVar: 'GROQ_API_KEY', modelVar: 'GROQ_MODEL', label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile' },
+  cerebras: { keyVar: 'CEREBRAS_API_KEY', modelVar: 'CEREBRAS_MODEL', label: 'Cerebras', baseUrl: 'https://api.cerebras.ai/v1', model: 'gpt-oss-120b' },
+  gemini: { keyVar: 'GEMINI_API_KEY', modelVar: 'GEMINI_MODEL', label: 'Google Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash' },
+  openrouter: { keyVar: 'OPENROUTER_API_KEY', modelVar: 'OPENROUTER_MODEL', label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', model: 'meta-llama/llama-3.3-70b-instruct:free' },
+  mistral: { keyVar: 'MISTRAL_API_KEY', modelVar: 'MISTRAL_MODEL', label: 'Mistral', baseUrl: 'https://api.mistral.ai/v1', model: 'mistral-small-latest' },
+  github: { keyVar: 'GITHUB_MODELS_TOKEN', modelVar: 'GITHUB_MODELS_MODEL', label: 'GitHub Models', baseUrl: 'https://models.github.ai/inference', model: 'openai/gpt-4.1-mini' },
 }
 
-/** Pick the configured cloud provider (AI_API_KEY + AI_BASE_URL works for any other OpenAI-compatible service). */
-function cloudConfigFromEnv(env) {
+/** Every configured provider, in failover order. AI_API_KEY + AI_BASE_URL adds any other OpenAI-compatible service first. */
+export function cloudProvidersFromEnv(env) {
+  const providers = []
   if (env.AI_API_KEY && env.AI_BASE_URL) {
-    return { label: 'AI service', apiKey: env.AI_API_KEY, baseUrl: env.AI_BASE_URL, model: env.AI_MODEL || 'gpt-4o-mini' }
+    providers.push({ label: 'AI service', apiKey: env.AI_API_KEY, baseUrl: env.AI_BASE_URL, model: env.AI_MODEL || 'gpt-4o-mini' })
   }
   for (const provider of Object.values(CLOUD_PROVIDERS)) {
-    if (env[provider.keyVar]) return { ...provider, apiKey: env[provider.keyVar], model: env.AI_MODEL || provider.model }
+    if (!env[provider.keyVar]) continue
+    // AI_MODEL (older setting) still overrides the model of the first provider.
+    const model = env[provider.modelVar] || (providers.length === 0 && env.AI_MODEL) || provider.model
+    providers.push({ ...provider, apiKey: env[provider.keyVar], model })
   }
-  return null
+  return providers
 }
 
-/** Question generator backed by a free hosted AI service. Returns null when no key is configured. */
-export function createCloudQuestionGenerator({ env = process.env, fetchImpl = globalThis.fetch } = {}) {
-  const config = cloudConfigFromEnv(env)
-  if (!config) return null
-  const baseUrl = config.baseUrl.replace(/\/+$/, '')
+/** Vercel stops the function at 30 s, so all attempts together must finish well before that. */
+const DEFAULT_CLOUD_DEADLINE_MS = 27_000
 
-  return async function generateQuestions({ topic, count, types, difficulty, notes }) {
+/** One request to one provider. Throws a GeneratorError; `retryable` says whether the next provider should be tried. */
+async function callProvider(config, { request, count, fetchImpl, timeoutMs }) {
+  const fail = (message, statusCode, retryable = true) => Object.assign(new GeneratorError(message, statusCode), { retryable })
+  let response
+  try {
+    response = await fetchImpl(`${config.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
+      body: JSON.stringify({
+        model: config.model,
+        temperature: 0.4,
+        max_tokens: Math.min(8000, 400 + count * 350),
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: SYSTEM_PROMPT },
+          { role: 'user', content: request },
+        ],
+      }),
+      signal: AbortSignal.timeout(timeoutMs),
+    })
+  } catch (error) {
+    if (error.name === 'TimeoutError') throw fail('The AI took too long. Ask for fewer questions at a time.', 504)
+    throw fail(`Could not reach ${config.label}. Please try again.`, 502)
+  }
+  const payload = await response.json().catch(() => ({}))
+  if (response.status === 401 || response.status === 403) {
+    throw fail(`${config.label} rejected the API key. Check it in the server settings.`, 503)
+  }
+  if (response.status === 404) {
+    throw fail(`${config.label} does not offer the model "${config.model}". Set ${config.modelVar || 'AI_MODEL'} to one it lists.`, 503)
+  }
+  if (response.status === 429) throw fail(`The free ${config.label} limit was reached. Wait a minute and try again.`, 429)
+  if (!response.ok) throw fail('The AI generator could not create questions right now. Please try again.', 502)
+  let parsed
+  try {
+    const content = payload.choices?.[0]?.message?.content || ''
+    parsed = JSON.parse(content.replace(/^```(?:json)?\s*|\s*```$/g, ''))
+  } catch {
+    throw fail('The AI returned an unreadable answer. Try again or ask for fewer questions.', 502)
+  }
+  return {
+    questions: Array.isArray(parsed.questions) ? parsed.questions : [],
+    usage: { inputTokens: payload.usage?.prompt_tokens ?? 0, outputTokens: payload.usage?.completion_tokens ?? 0 },
+    provider: config.label,
+  }
+}
+
+/** Question generator backed by free hosted AI services, with automatic failover. Returns null when no key is configured. */
+export function createCloudQuestionGenerator({ env = process.env, fetchImpl = globalThis.fetch, now = Date.now } = {}) {
+  const providers = cloudProvidersFromEnv(env)
+  if (!providers.length) return null
+  const deadlineMs = Number(env.AI_TIMEOUT_MS) > 0 ? Number(env.AI_TIMEOUT_MS) : DEFAULT_CLOUD_DEADLINE_MS
+
+  return async function generateQuestions({ topic, count, types, difficulty, notes, source }) {
     const request = [
       `Topic: ${topic}`,
       `Count: ${count}`,
       `Types (spread evenly): ${types.join(', ')}`,
       `Difficulty: ${difficulty}`,
       notes ? `Mentor notes: ${notes}` : '',
+      ...sourceLines(source),
       '',
       `Reply with a single JSON object matching this JSON Schema:\n${JSON.stringify(QUESTION_SCHEMA)}`,
-    ].filter((line) => line !== null).join('\n')
+    ].join('\n')
 
-    let response
-    try {
-      response = await fetchImpl(`${baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.apiKey}` },
-        body: JSON.stringify({
-          model: config.model,
-          temperature: 0.4,
-          max_tokens: Math.min(8000, 400 + count * 350),
-          response_format: { type: 'json_object' },
-          messages: [
-            { role: 'system', content: SYSTEM_PROMPT },
-            { role: 'user', content: request },
-          ],
-        }),
-        signal: AbortSignal.timeout(60_000),
-      })
-    } catch (error) {
-      if (error.name === 'TimeoutError') throw new GeneratorError('The AI took too long. Ask for fewer questions at a time.', 504)
-      throw new GeneratorError(`Could not reach ${config.label}. Please try again.`, 502)
+    const stopAt = now() + deadlineMs
+    const errors = []
+    for (const config of providers) {
+      const timeoutMs = stopAt - now()
+      if (timeoutMs < 1_000) break
+      try {
+        return await callProvider(config, { request, count, fetchImpl, timeoutMs })
+      } catch (error) {
+        errors.push(error)
+        if (!error.retryable) break
+      }
     }
-    const payload = await response.json().catch(() => ({}))
-    if (response.status === 401 || response.status === 403) {
-      throw new GeneratorError(`${config.label} rejected the API key. Check it in the server settings.`, 503)
-    }
-    if (response.status === 404) {
-      throw new GeneratorError(`${config.label} does not offer the model "${config.model}". Set AI_MODEL to one it lists.`, 503)
-    }
-    if (response.status === 429) {
-      throw new GeneratorError(`The free ${config.label} limit was reached. Wait a minute and try again.`, 429)
-    }
-    if (!response.ok) throw new GeneratorError('The AI generator could not create questions right now. Please try again.', 502)
-    let parsed
-    try {
-      const content = payload.choices?.[0]?.message?.content || ''
-      parsed = JSON.parse(content.replace(/^```(?:json)?\s*|\s*```$/g, ''))
-    } catch {
-      throw new GeneratorError('The AI returned an unreadable answer. Try again or ask for fewer questions.', 502)
-    }
-    return {
-      questions: Array.isArray(parsed.questions) ? parsed.questions : [],
-      usage: { inputTokens: payload.usage?.prompt_tokens ?? 0, outputTokens: payload.usage?.completion_tokens ?? 0 },
-    }
+    // Every provider failed: a rate limit is the most useful thing to tell the mentor, otherwise the first problem.
+    const limited = errors.find((error) => error.statusCode === 429)
+    if (limited && providers.length > 1) throw new GeneratorError('All free AI services are busy right now. Wait a minute and try again.', 429)
+    const first = errors[0] || new GeneratorError('The AI took too long. Ask for fewer questions at a time.', 504)
+    throw new GeneratorError(first.message, first.statusCode)
   }
 }
 

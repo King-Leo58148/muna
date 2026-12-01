@@ -33,13 +33,18 @@ Muna runs as a single Node.js + Express process (`server/index.js`) serving both
 
 Limits on Vercel: camera recordings are not kept (no persistent disk; face-presence checks still run).
 
-AI question generation on Vercel uses a free hosted AI. Add **one** of these (no card needed):
+AI question generation on Vercel uses free hosted AI instead of Ollama. Add **one or more** of these (no card needed). With several keys, Muna tries them in this order and automatically moves on when one hits its free limit or is down:
 
-| Variable | Get a free key at | Default model |
-| :--- | :--- | :--- |
-| `GROQ_API_KEY` | console.groq.com/keys | `llama-3.3-70b-versatile` |
-| `GEMINI_API_KEY` | aistudio.google.com/apikey | `gemini-2.5-flash` |
-| `GITHUB_MODELS_TOKEN` | github.com/settings/personal-access-tokens (fine-grained, **Models: read**) | `openai/gpt-4.1-mini` |
+| Variable | Get a free key at | Default model | Notes |
+| :--- | :--- | :--- | :--- |
+| `GROQ_API_KEY` | console.groq.com/keys | `llama-3.3-70b-versatile` | Recommended: fast, ~1,000 requests/day |
+| `CEREBRAS_API_KEY` | cloud.cerebras.ai | `gpt-oss-120b` | Very fast, large daily token allowance |
+| `GEMINI_API_KEY` | aistudio.google.com/apikey | `gemini-2.5-flash` | Google account |
+| `OPENROUTER_API_KEY` | openrouter.ai/keys | `meta-llama/llama-3.3-70b-instruct:free` | Free `:free` models, ~50 requests/day |
+| `MISTRAL_API_KEY` | console.mistral.ai/api-keys | `mistral-small-latest` | Free "Experiment" plan (phone check) |
+| `GITHUB_MODELS_TOKEN` | github.com/settings/personal-access-tokens (fine-grained, **Models: read**) | `openai/gpt-4.1-mini` | Same family as Copilot, lower daily limits |
+
+Change a provider's model with `<NAME>_MODEL` (`GROQ_MODEL`, `CEREBRAS_MODEL`, `GEMINI_MODEL`, `OPENROUTER_MODEL`, `MISTRAL_MODEL`, `GITHUB_MODELS_MODEL`). Free limits change often; check each provider's site.
 
 `AI_MODEL` overrides the model; `AI_API_KEY` + `AI_BASE_URL` work with any other OpenAI-compatible service.
 
@@ -140,7 +145,7 @@ GITHUB_CLIENT_SECRET=your-github-client-secret
 
 ## 6. AI Question Generation (Free hosted API or self-hosted Ollama, Optional)
 
-If any key from section 1a (`GROQ_API_KEY`, `GEMINI_API_KEY`, `GITHUB_MODELS_TOKEN`) is set, Muna uses that hosted service; otherwise it falls back to Ollama below.
+If any AI key from section 1a (`GROQ_API_KEY`, `CEREBRAS_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `MISTRAL_API_KEY`, `GITHUB_MODELS_TOKEN`) is set, Muna uses that hosted service; otherwise it falls back to Ollama below.
 
 Muna's AI question drafting (`server/lib/questionGenerator.js`) connects to **Ollama**, running open-source models locally on your server with **zero API token cost**. Only the mentor's requested topic, difficulty, count, question types, and optional prompt notes are sent—never learner data.
 

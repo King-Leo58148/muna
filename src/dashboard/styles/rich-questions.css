@@ -290,3 +290,31 @@
   font-weight: 600;
   color: var(--danger);
 }
+
+.ai-mode-toggle {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ai-file-drop {
+  display: grid;
+  gap: 6px;
+  padding: 14px;
+  border: 1.5px dashed var(--rule-strong);
+  border-radius: var(--radius-md);
+  background: var(--field);
+}
+.ai-file-drop-ready {
+  border-style: solid;
+  border-color: var(--support);
+  background: var(--support-light);
+}
+.ai-file-drop small {
+  color: var(--ink-muted);
+  line-height: 1.45;
+}
+.ai-file-drop input[type='file'] {
+  padding: 8px 0;
+  border: 0;
+  background: transparent;
+}
