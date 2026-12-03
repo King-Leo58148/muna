@@ -276,6 +276,8 @@ export function useDashboardWorkspace(orgSlug = '') {
     setupLoading: auth.setupLoading,
     apiError: auth.apiError,
     setApiError: auth.setApiError,
+    connectionLost: auth.connectionLost,
+    retryConnection: auth.retryConnection,
     questions,
     answers,
     flags,

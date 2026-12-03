@@ -27,7 +27,14 @@ function origin(appBaseUrl) {
  */
 export function renderEmail({ appBaseUrl, preheader = '', heading, blocks = [], button, footnote = '' }) {
   const base = origin(appBaseUrl)
-  const logo = base ? `<img src="${escapeHtml(base)}/apple-touch-icon.png" width="40" height="40" alt="" style="display:block;border:0;border-radius:10px">` : ''
+  // The Muna logo (brain over an M). Listed on its own line so it stacks above the
+  // wordmark when the email client strips the second image, and sized so a
+  // blocked-image placeholder keeps the header readable.
+  const logo = base
+    ? `<img src="${escapeHtml(base)}/apple-touch-icon.png" width="48" height="48" alt="Muna logo" style="display:block;border:0;border-radius:12px;margin:0 0 10px">`
+    : ''
+  const wordmark = `<div style="font-family:${BRAND.font};font-size:22px;font-weight:800;letter-spacing:-0.3px;color:#ffffff">Muna</div>`
+  const header = (logo + wordmark) || `<div style="font-family:${BRAND.font};font-size:22px;font-weight:800;color:#ffffff">Muna</div>`
   const buttonHtml = button ? `
           <tr><td style="padding:8px 0 4px">
             <table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr>
@@ -49,10 +56,7 @@ export function renderEmail({ appBaseUrl, preheader = '', heading, blocks = [], 
     <tr><td align="center" style="padding:32px 16px">
       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:560px">
         <tr><td style="background:${BRAND.night};border-radius:16px 16px 0 0;padding:22px 28px">
-          <table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr>
-            <td style="padding-right:12px">${logo}</td>
-            <td style="font-family:${BRAND.font};font-size:22px;font-weight:800;letter-spacing:-0.3px;color:#ffffff">Muna</td>
-          </tr></table>
+          ${header}
         </td></tr>
         <tr><td style="height:4px;background:${BRAND.lime};font-size:0;line-height:0">&nbsp;</td></tr>
         <tr><td style="background:#ffffff;border:1px solid ${BRAND.rule};border-top:0;border-radius:0 0 16px 16px;padding:32px 28px">

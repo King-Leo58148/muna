@@ -63,7 +63,7 @@ export default function VerifyEmail() {
         setMessage('Your email address is already verified.')
       } else {
         setStatus('idle')
-        setMessage('A new verification email has been issued.')
+        setMessage('A new verification code has been sent to your email address. It may take a minute to arrive — check the spam folder if you do not see it.')
         if (data.verificationToken) setDevToken(data.verificationToken)
       }
     } catch (error) {
@@ -102,16 +102,16 @@ export default function VerifyEmail() {
           <p className="auth-description">
             {status === 'verifying'
               ? 'Verifying your token…'
-              : 'Confirm the token from your verification email.'}
+              : 'We sent a verification code to your email address. Open the email and paste the code below.'}
           </p>
 
           {status !== 'verified' ? (
             <form className="auth-form" onSubmit={handleSubmit}>
               <Input
                 id="verify-token"
-                label="Verification token"
+                label="Verification code"
                 name="token"
-                placeholder="Paste verification token"
+                placeholder="Paste the code from your email"
                 value={token}
                 onChange={(event) => setToken(event.target.value)}
                 required

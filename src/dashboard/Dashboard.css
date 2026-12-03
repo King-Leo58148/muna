@@ -8,3 +8,5 @@
 @import './styles/rich-questions.css';
 @import './styles/learner-reports-org.css';
 @import './styles/polish.css';
+@import '../styles/desktop-gate.css';
+@import './styles/appearance.css';

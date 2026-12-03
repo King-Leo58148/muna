@@ -12,6 +12,12 @@
   padding: 0 24px;
 }
 
+@media (max-width: 600px) {
+  .content-wrap {
+    padding: 0 16px;
+  }
+}
+
 /* Navigation */
 .navbar {
   position: sticky;

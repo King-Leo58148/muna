@@ -8,6 +8,17 @@ export function getActiveOrganisationId() {
   return activeOrganisationId
 }
 
+const TRANSIENT_STATUSES = new Set([502, 503, 504])
+const RETRY_DELAYS_MS = [350, 900]
+
+export function isNetworkError(error) {
+  return Boolean(error && (error.status === 0 || TRANSIENT_STATUSES.has(error.status)))
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
 /** Turn an HTTP failure into a message a person can act on when the server did not send one. */
 function fallbackMessage(status) {
   if (status === 401) return 'Your session has ended. Sign in again to continue.'
@@ -19,41 +30,66 @@ function fallbackMessage(status) {
   return 'The request could not be completed.'
 }
 
-async function apiRequest(path, { method = 'GET', body, csrfToken, organisationId } = {}) {
+async function apiRequest(path, { method = 'GET', body, csrfToken, organisationId, retryOnNetwork } = {}) {
   const headers = { Accept: 'application/json' }
   const orgId = organisationId !== undefined ? organisationId : activeOrganisationId
   if (orgId) headers['X-Organisation-Id'] = orgId
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (method !== 'GET' && csrfToken) headers['X-CSRF-Token'] = csrfToken
-  let response
-  try {
-    response = await fetch(`/api${path}`, {
-      method,
-      credentials: 'same-origin',
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-    })
-  } catch {
-    const error = new Error('We could not reach Muna. Check your internet connection and try again.')
-    error.status = 0
-    error.payload = {}
-    throw error
+
+  // Account sign-up, sign-in and invitation acceptance are safe to retry on a
+  // dropped connection: the server rejects a duplicate signup and re-accepting
+  // an invitation is idempotent, so a laggy network retries instead of failing.
+  const authCriticalPost = method === 'POST' && /^(\/auth\/|\/invitations\/)/.test(path)
+  const canRetry = retryOnNetwork ?? (method === 'GET' || method === 'HEAD' || authCriticalPost)
+  const maxAttempts = canRetry ? RETRY_DELAYS_MS.length + 1 : 1
+
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    let response
+    try {
+      response = await fetch(`/api${path}`, {
+        method,
+        credentials: 'same-origin',
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+      })
+    } catch {
+      if (attempt < maxAttempts - 1) {
+        await sleep(RETRY_DELAYS_MS[attempt])
+        continue
+      }
+      const error = new Error('We could not reach Muna after several tries. Check your internet connection and try again.')
+      error.status = 0
+      error.payload = {}
+      throw error
+    }
+
+    if (TRANSIENT_STATUSES.has(response.status) && attempt < maxAttempts - 1) {
+      await sleep(RETRY_DELAYS_MS[attempt])
+      continue
+    }
+
+    // A proxy or gateway may answer with HTML; never surface a JSON parse error to the user.
+    const payload = await response.json().catch(() => ({}))
+    if (!response.ok) {
+      // Only trust a string message; hosts such as Vercel answer with `error: { code, message }` objects.
+      const serverMessage = typeof payload.error === 'string' ? payload.error : ''
+      const backendMissing = response.status === 404 && typeof payload.error !== 'string'
+      const error = new Error(serverMessage || (backendMissing
+        ? 'Muna\'s server is not reachable from this site right now. Please try again later.'
+        : fallbackMessage(response.status)))
+      error.status = response.status
+      error.payload = payload
+      error.field = typeof payload.field === 'string' ? payload.field : null
+      throw error
+    }
+    return payload
   }
-  // A proxy or gateway may answer with HTML; never surface a JSON parse error to the user.
-  const payload = await response.json().catch(() => ({}))
-  if (!response.ok) {
-    // Only trust a string message; hosts such as Vercel answer with `error: { code, message }` objects.
-    const serverMessage = typeof payload.error === 'string' ? payload.error : ''
-    const backendMissing = response.status === 404 && typeof payload.error !== 'string'
-    const error = new Error(serverMessage || (backendMissing
-      ? 'Muna\'s server is not reachable from this site right now. Please try again later.'
-      : fallbackMessage(response.status)))
-    error.status = response.status
-    error.payload = payload
-    error.field = typeof payload.field === 'string' ? payload.field : null
-    throw error
-  }
-  return payload
+
+  const error = new Error('We could not reach Muna. Check your internet connection and try again.')
+  error.status = 0
+  error.payload = {}
+  throw error
 }
 
 let csrfTokenRequest

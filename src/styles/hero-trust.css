@@ -164,3 +164,26 @@
     max-width: 520px;
   }
 }
+
+@media (max-width: 640px) {
+  .hero-section {
+    padding: 36px 0 40px;
+  }
+
+  .hero-title {
+    font-size: clamp(36px, 10vw, 48px);
+  }
+
+  .hero-sub {
+    margin: 14px 0 22px;
+    font-size: 15px;
+  }
+
+  .hero-preview {
+    display: none;
+  }
+
+  .hero-cta-group .btn {
+    flex: 1 1 180px;
+  }
+}

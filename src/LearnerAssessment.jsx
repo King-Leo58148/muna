@@ -1,9 +1,12 @@
 import Brand from './components/ui/Brand'
+import DesktopOnlyGate from './components/ui/DesktopOnlyGate'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useIsMobileViewport } from './lib/useIsMobileViewport'
 import LearnerBriefing from './learner/LearnerBriefing'
 import LearnerOnboarding from './learner/LearnerOnboarding'
 import LearnerRunner from './learner/LearnerRunner'
 import LockdownShell from './learner/LockdownShell'
+import MobileMarksView from './learner/MobileMarksView'
 import useProctoring from './learner/useProctoring'
 import {
   clearLocalAttempt,
@@ -23,30 +26,41 @@ import './learner/lockdown.css'
 const LOCKDOWN_MODES = ['strict_web', 'seb']
 const OFFLINE = { response: { ok: false, status: 0 }, payload: { offline: true, error: 'You are offline. Your answers are saved on this device and will sync when you reconnect.' } }
 
-/** Send a CSRF-protected learner write, refreshing the token once if the session rotated it. Never throws. */
-async function learnerWrite(path, { method = 'POST', body, rawBody, contentType = 'application/json', keepalive = false } = {}) {
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    let response
-    try {
-      const { csrfToken } = await requestCsrfToken()
-      response = await fetch(path, {
-        method,
-        credentials: 'same-origin',
-        keepalive,
-        headers: { 'Content-Type': contentType, 'X-CSRF-Token': csrfToken },
-        body: rawBody ?? JSON.stringify(body),
-      })
-    } catch {
-      return OFFLINE
+/** Send a CSRF-protected learner write, refreshing the token once if rotated and retrying brief network blips. Never throws. */
+async function learnerWrite(path, { method = 'POST', body, rawBody, contentType = 'application/json', keepalive = false, retryOnNetwork = false } = {}) {
+  const maxNetworkTries = retryOnNetwork ? 2 : 1
+  for (let netTry = 0; netTry < maxNetworkTries; netTry += 1) {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      let response
+      try {
+        const { csrfToken } = await requestCsrfToken()
+        response = await fetch(path, {
+          method,
+          credentials: 'same-origin',
+          keepalive,
+          headers: { 'Content-Type': contentType, 'X-CSRF-Token': csrfToken },
+          body: rawBody ?? JSON.stringify(body),
+        })
+      } catch {
+        if (netTry < maxNetworkTries - 1) {
+          await new Promise((resolve) => setTimeout(resolve, 450))
+          break
+        }
+        return OFFLINE
+      }
+      if ([502, 503, 504].includes(response.status) && netTry < maxNetworkTries - 1) {
+        await new Promise((resolve) => setTimeout(resolve, 450))
+        break
+      }
+      const payload = await response.json().catch(() => ({}))
+      if (response.status === 403 && attempt === 0 && /session token/i.test(payload.error || '')) {
+        clearCsrfTokenCache()
+        continue
+      }
+      return { response, payload }
     }
-    const payload = await response.json().catch(() => ({}))
-    if (response.status === 403 && attempt === 0 && /session token/i.test(payload.error || '')) {
-      clearCsrfTokenCache()
-      continue
-    }
-    return { response, payload }
   }
-  return { response: { ok: false, status: 403 }, payload: { error: 'Your session expired. Refresh the page and sign in again.' } }
+  return OFFLINE
 }
 
 const STRIKE_REASONS = {
@@ -58,6 +72,7 @@ const STRIKE_REASONS = {
 }
 
 export default function LearnerAssessment({ initialMenteeId, initialAssessmentId }) {
+  const isMobile = useIsMobileViewport()
   const [menteeId, setMenteeId] = useState(initialMenteeId || '')
   const [assessments, setAssessments] = useState([])
   const [canAttempt, setCanAttempt] = useState(true)
@@ -161,8 +176,13 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
       const payload = await response.json().catch(() => ({}))
       if (!response.ok) {
         setVerificationRequired(Boolean(payload.emailVerificationRequired))
+        if ([502, 503, 504].includes(response.status)) {
+          setOnline(false)
+          throw new Error('We could not reach Muna. Re-attempting automatically…')
+        }
         throw new Error(payload.error || (response.status === 401 ? 'Sign in to see your assessments.' : 'Could not load assessments.'))
       }
+      setOnline(true)
       setError('')
       setVerificationRequired(false)
       setAssessments(payload.assessments)
@@ -170,37 +190,43 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
       setShowMenteeForm(false)
       syncSelectionState(payload.assessments, preferredId)
     } catch (loadError) {
-      setError(loadError.message === 'Failed to fetch' ? 'We could not reach Muna. Check your connection and try again.' : loadError.message)
+      if (loadError.message === 'Failed to fetch') setOnline(false)
+      setError(loadError.message === 'Failed to fetch' ? 'We could not reach Muna. Check your connection — re-attempting automatically…' : loadError.message)
       setAssessments([])
       setActiveAttempt(null)
     }
   }, [syncSelectionState])
 
-  useEffect(() => {
-    let active = true
-    async function loadSignedInMentee() {
-      if (initialMenteeId) {
-        await loadAssessments(initialMenteeId, initialAssessmentId)
+  const loadSignedInProfile = useCallback(async () => {
+    if (initialMenteeId) {
+      await loadAssessments(initialMenteeId, initialAssessmentId)
+      return
+    }
+    try {
+      const response = await fetch('/api/learner/me')
+      if (!response.ok) {
+        if (response.status === 401) setError('Sign in to see your assessments.')
+        else if ([502, 503, 504].includes(response.status)) {
+          setOnline(false)
+          setError('We could not reach Muna. Re-attempting automatically…')
+        }
         return
       }
-      try {
-        const response = await fetch('/api/learner/me')
-        if (!response.ok) {
-          if (active && response.status === 401) setError('Sign in to see your assessments.')
-          return
-        }
-        const payload = await response.json()
-        const firstMenteeId = payload.mentees?.[0]?.id
-        if (!active || !firstMenteeId) return
-        setMenteeId(firstMenteeId)
-        await loadAssessments(firstMenteeId, initialAssessmentId)
-      } catch {
-        // Offline on first load; the form remains available.
-      }
+      setOnline(true)
+      const payload = await response.json()
+      const firstMenteeId = payload.mentees?.[0]?.id
+      if (!firstMenteeId) return
+      setMenteeId(firstMenteeId)
+      await loadAssessments(firstMenteeId, initialAssessmentId)
+    } catch {
+      setOnline(false)
+      setError('We could not reach Muna. Check your connection — re-attempting automatically…')
     }
-    queueMicrotask(loadSignedInMentee)
-    return () => { active = false }
   }, [initialMenteeId, initialAssessmentId, loadAssessments])
+
+  useEffect(() => {
+    queueMicrotask(loadSignedInProfile)
+  }, [loadSignedInProfile])
 
   /** End the attempt on screen, keep the results, and release the camera and full screen. */
   const finishAttempt = useCallback((attemptResult, attemptId, stopCameraFn) => {
@@ -223,11 +249,14 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
     const { response, payload } = await learnerWrite(`/api/learner/attempts/${encodeURIComponent(attemptId)}/responses`, {
       method: 'PUT',
       body: { menteeId, answers: nextAnswers, ...(position !== undefined ? { position } : {}) },
+      retryOnNetwork: true,
     })
     if (payload.offline) {
+      setOnline(false)
       setSaveState('offline')
       return null
     }
+    setOnline(true)
     if (response.status === 409 && payload.expired) {
       finishAttempt(payload.attempt, attemptId, stopCameraRef.current)
       await loadAssessments(menteeId, selectedId)
@@ -269,14 +298,17 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
     saveLocalDraft(activeAttempt.id, answersRef.current)
     const { response, payload } = await learnerWrite(`/api/learner/assessments/${encodeURIComponent(selected.id)}/attempts`, {
       body: { menteeId, attemptId: activeAttempt.id, answers: answersRef.current, autoExpired },
+      retryOnNetwork: autoExpired,
     })
     setSubmitting(false)
     if (payload.offline) {
       // Answers stay locked on this device and are submitted as soon as the connection returns.
+      setOnline(false)
       if (autoExpired) setTimeUp(true)
       setError(autoExpired ? '' : payload.error)
       return
     }
+    setOnline(true)
     if (!response.ok) {
       if (response.status === 409) {
         await loadAssessments(menteeId, selected.id)
@@ -333,11 +365,14 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
     const { response, payload } = await learnerWrite(`/api/learner/attempts/${encodeURIComponent(attemptId)}/security-events`, {
       keepalive: true,
       body: event,
+      retryOnNetwork: true,
     })
     if (payload.offline) {
+      setOnline(false)
       queueEvent(attemptId, event)
       return
     }
+    setOnline(true)
     if (response.ok) await handleEventResponse(attemptId, eventType, payload)
   }, [menteeId, handleEventResponse])
 
@@ -355,7 +390,7 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
 
   const proctoring = useProctoring({
     attemptId: activeAttempt?.id,
-    enabled: Boolean(activeAttempt && selected?.requireCamera),
+    enabled: Boolean(!isMobile && activeAttempt && selected?.requireCamera),
     record: Boolean(selected?.recordCamera),
     onViolation: (eventType, detail) => recordSecurityEvent(activeAttempt?.id, eventType, detail),
     onChunk: (seq, blob, attemptId) => { if (attemptId) uploadChunk(attemptId, seq, blob) },
@@ -367,37 +402,51 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
   // Resuming a camera-required exam (reload, sign back in): turn the camera straight back on.
   const { cameraState, startCamera } = proctoring
   useEffect(() => {
-    if (activeAttempt?.id && selected?.requireCamera && cameraState === 'off') startCamera()
-  }, [activeAttempt?.id, selected?.requireCamera, cameraState, startCamera])
+    if (!isMobile && activeAttempt?.id && selected?.requireCamera && cameraState === 'off') startCamera()
+  }, [isMobile, activeAttempt?.id, selected?.requireCamera, cameraState, startCamera])
 
-  // Reconnect: replay queued events, push the device draft, upload buffered video, finish a timed-out submit.
+  const syncPendingWork = useCallback(async () => {
+    const attemptId = activeAttempt?.id
+    if (!attemptId) {
+      if (menteeId && (!selected || /reach Muna|re-attempting/i.test(error))) {
+        await loadAssessments(menteeId, selectedId || initialAssessmentId)
+      } else if (!menteeId && !initialMenteeId) {
+        await loadSignedInProfile()
+      }
+      return
+    }
+    setPendingSync(true)
+    queueEvent(attemptId, { menteeId, eventType: 'connection_restored', detail: 'Connection restored', clientTimestamp: new Date().toISOString() })
+    for (const event of takeQueuedEvents(attemptId)) {
+      const { response, payload } = await learnerWrite(`/api/learner/attempts/${encodeURIComponent(attemptId)}/security-events`, { body: event })
+      if (payload.offline) {
+        setOnline(false)
+        queueEvent(attemptId, event)
+        setPendingSync(false)
+        return
+      }
+      if (response.ok && payload.terminated) {
+        await handleEventResponse(attemptId, event.eventType, payload)
+        setOnline(true)
+        setPendingSync(false)
+        return
+      }
+    }
+    if (timeUp) await submitAttempt({ autoExpired: true })
+    else await persistDraft(attemptId, answersRef.current)
+    for (const chunk of await pendingChunks(attemptId)) {
+      if (await uploadChunk(attemptId, chunk.seq, chunk.blob)) await deleteChunk(attemptId, chunk.seq)
+      else break
+    }
+    setPendingSync(false)
+  }, [activeAttempt?.id, menteeId, initialMenteeId, selected, selectedId, initialAssessmentId, error, timeUp, loadAssessments, loadSignedInProfile, handleEventResponse, submitAttempt, persistDraft, uploadChunk])
+
+  // Reconnect & periodic auto-reattempt: works both when browser fires 'online' and on silent Wi-Fi drops.
   useEffect(() => {
     const goOffline = () => setOnline(false)
-    const goOnline = async () => {
+    const goOnline = () => {
       setOnline(true)
-      const attemptId = activeAttempt?.id
-      if (!attemptId) return
-      setPendingSync(true)
-      queueEvent(attemptId, { menteeId, eventType: 'connection_restored', detail: 'Connection restored', clientTimestamp: new Date().toISOString() })
-      for (const event of takeQueuedEvents(attemptId)) {
-        const { response, payload } = await learnerWrite(`/api/learner/attempts/${encodeURIComponent(attemptId)}/security-events`, { body: event })
-        if (payload.offline) {
-          queueEvent(attemptId, event)
-          break
-        }
-        if (response.ok && payload.terminated) {
-          await handleEventResponse(attemptId, event.eventType, payload)
-          setPendingSync(false)
-          return
-        }
-      }
-      if (timeUp) await submitAttempt({ autoExpired: true })
-      else await persistDraft(attemptId, answersRef.current)
-      for (const chunk of await pendingChunks(attemptId)) {
-        if (await uploadChunk(attemptId, chunk.seq, chunk.blob)) await deleteChunk(attemptId, chunk.seq)
-        else break
-      }
-      setPendingSync(false)
+      syncPendingWork()
     }
     const markLost = () => {
       if (activeAttempt?.id) queueEvent(activeAttempt.id, { menteeId, eventType: 'connection_lost', detail: 'Connection lost', clientTimestamp: new Date().toISOString() })
@@ -405,11 +454,16 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
     }
     window.addEventListener('offline', markLost)
     window.addEventListener('online', goOnline)
+
+    const needsRetry = !online || saveState === 'offline' || (Boolean(activeAttempt?.id) && (pendingSync || saveState === 'pending' || timeUp)) || /reach Muna|re-attempting/i.test(error)
+    const retryTimer = needsRetry ? window.setInterval(syncPendingWork, 5000) : null
+
     return () => {
       window.removeEventListener('offline', markLost)
       window.removeEventListener('online', goOnline)
+      if (retryTimer) window.clearInterval(retryTimer)
     }
-  }, [activeAttempt?.id, menteeId, timeUp, submitAttempt, persistDraft, uploadChunk, handleEventResponse])
+  }, [activeAttempt?.id, menteeId, online, saveState, pendingSync, timeUp, error, syncPendingWork])
 
   // Focus, visibility and full-screen signals.
   useEffect(() => {
@@ -670,16 +724,29 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
           </p>
         )}
 
-        {!activeAttempt && <LearnerOnboarding />}
+        {!activeAttempt && !isMobile && <LearnerOnboarding />}
 
-        {!selected && !showMenteeForm && !error && (
+        {isMobile && (
+          <DesktopOnlyGate
+            mode="banner"
+            badge="PC required for tests"
+            title="Can't take tests on a phone"
+            description="Assessments and locked exams must be completed on a PC or laptop. You can check your released marks and mentor feedback below."
+          />
+        )}
+
+        {!selected && !showMenteeForm && !error && !isMobile && (
           <div className="learner-empty-state">
             <h2>No assessments assigned yet</h2>
             <p>Once your mentor publishes and assigns an assessment to you, it will appear right here.</p>
           </div>
         )}
 
-        {selected && (
+        {isMobile && !showMenteeForm && !error && (
+          <MobileMarksView assessments={assessments} />
+        )}
+
+        {!isMobile && selected && (
           <div className="learner-assessment">
             {assessments.length > 1 && (
               <label className="form-label">Assessment

@@ -17,6 +17,7 @@ export default function DashboardSidebar({
   onCreateOrganisation,
   onNavigate,
   onHelp,
+  onOpenAppearance,
 }) {
   const [creatingOrg, setCreatingOrg] = useState(false)
   const [newOrgName, setNewOrgName] = useState('')
@@ -80,7 +81,15 @@ export default function DashboardSidebar({
         {views.map((item) => <button key={item.label} className={`nav-item ${activeView === item.label ? 'nav-active' : ''}`} aria-current={activeView === item.label ? 'page' : undefined} onClick={() => onNavigate(item.label)}><Icon name={item.icon} size={18} /><span>{item.label}</span>{item.badge && badges[item.badge] > 0 && <span className={`nav-badge${item.badge === 'flags' ? ' nav-badge-warm' : ''}`}>{badges[item.badge]}</span>}</button>)}
       </nav>
       <div className="sidebar-bottom">
-        <div className="help-card"><span className="help-spark">✦</span><strong>Need a hand?</strong><p>Visit the help center for tips and guides.</p><button onClick={onHelp}>Open help center</button></div>
+        <div className="help-card">
+          <span className="help-spark">✦</span>
+          <strong>Need a hand?</strong>
+          <p>Visit the help center or tailor the theme to your preference.</p>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+            <button type="button" onClick={onHelp}>Help center</button>
+            {onOpenAppearance && <button type="button" onClick={onOpenAppearance}>Appearance</button>}
+          </div>
+        </div>
         <div className="profile"><span className="profile-avatar">{initialsFor(admin.name || admin.email)}</span><span className="profile-text"><strong>{admin.name}</strong><small>{admin.email}</small></span></div>
       </div>
     </aside>

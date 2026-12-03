@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import apiRequest, {
   cacheCsrfToken,
   clearCsrfTokenCache,
+  isNetworkError,
   loadDashboardData,
   requestCsrfToken,
   setActiveOrganisationId,
@@ -9,7 +10,7 @@ import apiRequest, {
 
 const STAFF_ROLES = ['Owner', 'Admin', 'Mentor']
 
-/** Manage admin session, CSRF tokens, login/setup forms, and active organisation state. */
+/** Manage admin session, CSRF tokens, login/setup forms, active organisation state, and auto-reconnect. */
 export function useWorkspaceAuth(orgSlug = '', { applyDashboardData, clearDomainState }) {
   const [authStatus, setAuthStatus] = useState('checking')
   const [admin, setAdmin] = useState(null)
@@ -26,6 +27,14 @@ export function useWorkspaceAuth(orgSlug = '', { applyDashboardData, clearDomain
   const [setupError, setSetupError] = useState('')
   const [setupLoading, setSetupLoading] = useState(false)
   const [apiError, setApiError] = useState('')
+  const [connectionLost, setConnectionLost] = useState(() => (
+    typeof navigator !== 'undefined' ? navigator.onLine === false : false
+  ))
+  const authStatusRef = useRef(authStatus)
+
+  useEffect(() => {
+    authStatusRef.current = authStatus
+  }, [authStatus])
 
   function toggleSetupMode(enableSetup) {
     setApiError('')
@@ -42,14 +51,82 @@ export function useWorkspaceAuth(orgSlug = '', { applyDashboardData, clearDomain
     clearDomainState()
   }
 
+  const syncWorkspaceSession = useCallback(async () => {
+    const [{ csrfToken: token }, { setupRequired }] = await Promise.all([
+      requestCsrfToken(),
+      apiRequest('/auth/status'),
+    ])
+    setCsrfToken(token)
+    setSetupAvailable(Boolean(setupRequired))
+    try {
+      const me = await apiRequest('/auth/me')
+      const user = me.user
+      const orgList = me.organisations || []
+      setAdmin(user)
+      setOrganisations(orgList)
+      if (!user.emailVerified) {
+        setAuthStatus('verification-required')
+        setConnectionLost(false)
+        setApiError('')
+        return
+      }
+      const matchedOrg = orgSlug
+        ? orgList.find((org) => org.slug === orgSlug)
+        : (me.organisation || orgList.find((org) => STAFF_ROLES.includes(org.role)) || orgList[0])
+      if (!matchedOrg) {
+        setApiError('You do not have access to this organisation.')
+        setAuthStatus('unauthenticated')
+        setConnectionLost(false)
+        return
+      }
+      if (!STAFF_ROLES.includes(matchedOrg.role)) {
+        if (matchedOrg.menteeId) {
+          window.location.assign(`/#/learner/${encodeURIComponent(matchedOrg.menteeId)}`)
+          return
+        }
+        setApiError('This workspace requires an Owner, Admin, or Mentor role.')
+        setAuthStatus('unauthenticated')
+        setConnectionLost(false)
+        return
+      }
+      setActiveOrg(matchedOrg)
+      setActiveOrganisationId(matchedOrg.id)
+      const data = await loadDashboardData()
+      applyDashboardData(data)
+      setAuthStatus('authenticated')
+      setConnectionLost(false)
+      setApiError('')
+    } catch (error) {
+      if (error.status === 401) {
+        setAuthStatus('unauthenticated')
+        setConnectionLost(false)
+        return
+      }
+      if (error.payload?.emailVerificationRequired) {
+        setAuthStatus('verification-required')
+        setConnectionLost(false)
+        return
+      }
+      throw error
+    }
+  }, [orgSlug, applyDashboardData])
+
   function handleApiError(error) {
+    if (isNetworkError(error)) {
+      setConnectionLost(true)
+      setApiError('Connection lost. Your workspace stays open and will retry automatically.')
+      return
+    }
     if (error.status === 401) {
       clearWorkspaceState()
       setAuthStatus('unauthenticated')
       clearCsrfTokenCache()
       requestCsrfToken()
         .then(({ csrfToken: token }) => setCsrfToken(token))
-        .catch((refreshError) => setApiError(refreshError.message))
+        .catch((refreshError) => {
+          if (isNetworkError(refreshError)) setConnectionLost(true)
+          else setApiError(refreshError.message)
+        })
     } else if (error.payload?.emailVerificationRequired) {
       setAuthStatus('verification-required')
     }
@@ -58,9 +135,11 @@ export function useWorkspaceAuth(orgSlug = '', { applyDashboardData, clearDomain
 
   async function withAuth(task) {
     try {
-      return await task()
+      const result = await task()
+      if (connectionLost) setConnectionLost(false)
+      return result
     } catch (error) {
-      if (error.status === 401 || error.payload?.emailVerificationRequired) handleApiError(error)
+      if (isNetworkError(error) || error.status === 401 || error.payload?.emailVerificationRequired) handleApiError(error)
       throw error
     }
   }
@@ -69,68 +148,56 @@ export function useWorkspaceAuth(orgSlug = '', { applyDashboardData, clearDomain
     let active = true
     async function initialize() {
       try {
-        const [{ csrfToken: token }, { setupRequired }] = await Promise.all([
-          requestCsrfToken(),
-          apiRequest('/auth/status'),
-        ])
-        if (!active) return
-        setCsrfToken(token)
-        setSetupAvailable(Boolean(setupRequired))
-        try {
-          const me = await apiRequest('/auth/me')
-          if (!active) return
-          const user = me.user
-          const orgList = me.organisations || []
-          setAdmin(user)
-          setOrganisations(orgList)
-          if (!user.emailVerified) {
-            setAuthStatus('verification-required')
-            return
-          }
-          const matchedOrg = orgSlug
-            ? orgList.find((org) => org.slug === orgSlug)
-            : (me.organisation || orgList.find((org) => STAFF_ROLES.includes(org.role)) || orgList[0])
-          if (!matchedOrg) {
-            setApiError('You do not have access to this organisation.')
-            setAuthStatus('unauthenticated')
-            return
-          }
-          if (!STAFF_ROLES.includes(matchedOrg.role)) {
-            if (matchedOrg.menteeId) {
-              window.location.assign(`/#/learner/${encodeURIComponent(matchedOrg.menteeId)}`)
-              return
-            }
-            setApiError('This workspace requires an Owner, Admin, or Mentor role.')
-            setAuthStatus('unauthenticated')
-            return
-          }
-          setActiveOrg(matchedOrg)
-          setActiveOrganisationId(matchedOrg.id)
-          const data = await loadDashboardData()
-          if (!active) return
-          applyDashboardData(data)
-          setAuthStatus('authenticated')
-        } catch (error) {
-          if (error.status === 401) {
-            setAuthStatus('unauthenticated')
-            return
-          }
-          if (error.payload?.emailVerificationRequired) {
-            setAuthStatus('verification-required')
-            return
-          }
-          throw error
-        }
+        await syncWorkspaceSession()
       } catch (error) {
-        if (active) {
-          setApiError(error.message)
-          setAuthStatus('unauthenticated')
+        if (!active) return
+        if (isNetworkError(error)) {
+          setConnectionLost(true)
+          // Keep current session/checking state instead of booting the user off on network drops.
+          if (authStatusRef.current === 'authenticated') {
+            setApiError('Connection lost. Reconnecting automatically…')
+          }
+          return
         }
+        setApiError(error.message)
+        setAuthStatus('unauthenticated')
       }
     }
     initialize()
     return () => { active = false }
-  }, [orgSlug, applyDashboardData])
+  }, [syncWorkspaceSession])
+
+  const retryConnection = useCallback(async () => {
+    try {
+      if (authStatusRef.current === 'authenticated') {
+        const data = await loadDashboardData()
+        applyDashboardData(data)
+        setConnectionLost(false)
+        setApiError('')
+      } else {
+        await syncWorkspaceSession()
+      }
+    } catch (error) {
+      if (!isNetworkError(error)) {
+        handleApiError(error)
+      }
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [applyDashboardData, syncWorkspaceSession])
+
+  // Auto-reattempt when connection returns or periodically while disconnected.
+  useEffect(() => {
+    const onOffline = () => setConnectionLost(true)
+    const onOnline = () => { retryConnection() }
+    window.addEventListener('offline', onOffline)
+    window.addEventListener('online', onOnline)
+    const timer = connectionLost ? window.setInterval(retryConnection, 5000) : null
+    return () => {
+      window.removeEventListener('offline', onOffline)
+      window.removeEventListener('online', onOnline)
+      if (timer) window.clearInterval(timer)
+    }
+  }, [connectionLost, retryConnection])
 
   async function selectOrganisation(nextOrgId) {
     setApiError('')
@@ -163,6 +230,7 @@ export function useWorkspaceAuth(orgSlug = '', { applyDashboardData, clearDomain
       if (data.verificationToken) setDevVerifyToken(data.verificationToken)
       setApiError('Verification email re-issued. Verify your email before opening the workspace.')
     } catch (error) {
+      if (isNetworkError(error)) setConnectionLost(true)
       setApiError(error.message)
     }
   }
@@ -203,8 +271,10 @@ export function useWorkspaceAuth(orgSlug = '', { applyDashboardData, clearDomain
       setActiveOrg(targetOrg)
       setActiveOrganisationId(targetOrg.id)
       applyDashboardData(await loadDashboardData())
+      setConnectionLost(false)
       setAuthStatus('authenticated')
     } catch (error) {
+      if (isNetworkError(error)) setConnectionLost(true)
       setLoginError(error.message)
     } finally {
       setLoginLoading(false)
@@ -231,8 +301,10 @@ export function useWorkspaceAuth(orgSlug = '', { applyDashboardData, clearDomain
       applyDashboardData(await loadDashboardData())
       setSetupForm({ name: '', email: '', password: '', confirmPassword: '', setupCode: '' })
       setSetupAvailable(false)
+      setConnectionLost(false)
       setAuthStatus('authenticated')
     } catch (error) {
+      if (isNetworkError(error)) setConnectionLost(true)
       setSetupError(error.message)
     } finally {
       setSetupLoading(false)
@@ -274,6 +346,8 @@ export function useWorkspaceAuth(orgSlug = '', { applyDashboardData, clearDomain
     setupLoading,
     apiError,
     setApiError,
+    connectionLost,
+    retryConnection,
     handleApiError,
     withAuth,
     handleLogin,

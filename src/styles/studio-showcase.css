@@ -315,3 +315,50 @@
   outline: none;
   border-color: var(--accent);
 }
+
+@media (max-width: 640px) {
+  .showcase-section {
+    padding: 44px 0;
+  }
+
+  .section-header {
+    margin: 0 auto 24px;
+  }
+
+  .section-title {
+    font-size: 24px;
+  }
+
+  .section-desc {
+    font-size: 14px;
+  }
+
+  .studio-tab {
+    padding: 12px 14px;
+    font-size: 13px;
+  }
+
+  .studio-panel {
+    padding: 18px 14px;
+  }
+
+  .q-prompt {
+    font-size: 15px;
+    margin-bottom: 14px;
+  }
+
+  .theory-textarea {
+    min-height: 140px;
+    padding: 12px;
+    font-size: 14px;
+  }
+
+  .rubric-box {
+    padding: 14px;
+  }
+
+  .input-with-button {
+    flex-direction: column;
+    max-width: none;
+  }
+}

@@ -1,9 +1,12 @@
 import Brand from '../components/ui/Brand'
+import DesktopOnlyGate from '../components/ui/DesktopOnlyGate'
 import { useEffect, useRef, useState } from 'react'
+import { useIsMobileViewport } from '../lib/useIsMobileViewport'
 import { dashboardViews } from './views/registry'
 import Icon from './DashboardIcon'
 import AdminLoginScreen from './components/AdminLoginScreen'
 import AnswerReviewModal from './components/AnswerReviewModal'
+import AppearanceModal from './components/AppearanceModal'
 import DashboardSidebar from './components/DashboardSidebar'
 import DashboardTopbar from './components/DashboardTopbar'
 import FlagReviewModal from './components/FlagReviewModal'
@@ -11,17 +14,21 @@ import HelpCenterModal from './components/HelpCenterModal'
 import QuestionModal from './components/QuestionModal'
 import VerificationRequiredScreen from './components/VerificationRequiredScreen'
 import WorkspaceTourModal from './components/WorkspaceTourModal'
+import { useDashboardAppearance } from './hooks/useDashboardAppearance'
 import { useDashboardWorkspace } from './hooks/useDashboardWorkspace'
 import './Dashboard.css'
 
 /** Mentor/admin organisation workspace shell rendered at `/o/:slug` or `#/dashboard`. */
 export default function AdminDashboard({ orgSlug = '' }) {
+  const isMobile = useIsMobileViewport()
   const ws = useDashboardWorkspace(orgSlug)
+  const { prefs, updatePref, resetPrefs } = useDashboardAppearance(ws.admin?.id)
   const [activeView, setActiveView] = useState('Overview')
   const [search, setSearch] = useState('')
   const [answerFilter, setAnswerFilter] = useState('All submissions')
   const [helpOpen, setHelpOpen] = useState(false)
   const [tourOpen, setTourOpen] = useState(false)
+  const [appearanceOpen, setAppearanceOpen] = useState(false)
   const fileInput = useRef(null)
 
   useEffect(() => {
@@ -32,6 +39,7 @@ export default function AdminDashboard({ orgSlug = '' }) {
       ws.setSelectedFlag(null)
       setHelpOpen(false)
       setTourOpen(false)
+      setAppearanceOpen(false)
     }
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
@@ -98,8 +106,39 @@ export default function AdminDashboard({ orgSlug = '' }) {
   const activeEntry = dashboardViews.find((view) => view.label === activeView) ?? dashboardViews[0]
   const ActiveView = activeEntry.Component
 
+  if (isMobile) {
+    return (
+      <DesktopOnlyGate
+        mode="screen"
+        badge="PC Required"
+        title="Open Muna Workspace on a PC"
+        description="Building assessments, grading drawings, and reviewing exam integrity are designed for desktop and laptop screens."
+        actions={(
+          <>
+            <a className="button button-primary" href="/">Back to home</a>
+            {ws.authStatus === 'authenticated' && (
+              <button type="button" className="button button-secondary" onClick={ws.handleLogout}>Sign out</button>
+            )}
+          </>
+        )}
+      />
+    )
+  }
+
   if (ws.authStatus === 'checking') {
-    return <main className="admin-auth-screen"><div className="admin-auth-card admin-auth-loading"><Brand /><strong>Loading Muna workspace…</strong></div></main>
+    return (
+      <main className="admin-auth-screen">
+        <div className="admin-auth-card admin-auth-loading">
+          <Brand />
+          <strong>{ws.connectionLost ? 'Connection lost — retrying…' : 'Loading Muna workspace…'}</strong>
+          {ws.connectionLost && (
+            <button type="button" className="button button-secondary" onClick={ws.retryConnection}>
+              Retry now
+            </button>
+          )}
+        </div>
+      </main>
+    )
   }
 
   if (ws.authStatus === 'verification-required') {
@@ -137,7 +176,14 @@ export default function AdminDashboard({ orgSlug = '' }) {
   }
 
   return (
-    <div className="app-shell">
+    <div
+      className="app-shell"
+      data-theme={prefs.theme}
+      data-accent={prefs.accent}
+      data-density={prefs.density}
+      data-font-scale={prefs.fontScale}
+      data-motion={prefs.reducedMotion ? 'reduced' : 'full'}
+    >
       <DashboardSidebar
         views={dashboardViews}
         activeView={activeView}
@@ -149,10 +195,30 @@ export default function AdminDashboard({ orgSlug = '' }) {
         onCreateOrganisation={ws.createOrganisation}
         onNavigate={navigate}
         onHelp={() => setHelpOpen(true)}
+        onOpenAppearance={() => setAppearanceOpen(true)}
       />
       <main className="main-area">
-        <DashboardTopbar activeView={activeView} search={search} admin={ws.admin} organisation={ws.activeOrg} onSearch={setSearch} onLogout={ws.handleLogout} />
-        {ws.apiError && <div className="api-error" role="alert"><span>{ws.apiError}</span><button onClick={() => ws.setApiError('')} aria-label="Dismiss error"><Icon name="close" size={15} /></button></div>}
+        <DashboardTopbar
+          activeView={activeView}
+          search={search}
+          admin={ws.admin}
+          organisation={ws.activeOrg}
+          onSearch={setSearch}
+          onOpenAppearance={() => setAppearanceOpen(true)}
+          onLogout={ws.handleLogout}
+        />
+        {ws.connectionLost && (
+          <div className="reconnect-banner" role="status">
+            <span className="reconnect-banner-copy">
+              <Icon name="alert" size={15} />
+              <span>Internet connection lost — keeping your workspace open and re-attempting automatically…</span>
+            </span>
+            <button type="button" className="button button-secondary button-sm" onClick={ws.retryConnection}>
+              Retry now
+            </button>
+          </div>
+        )}
+        {ws.apiError && !ws.connectionLost && <div className="api-error" role="alert"><span>{ws.apiError}</span><button onClick={() => ws.setApiError('')} aria-label="Dismiss error"><Icon name="close" size={15} /></button></div>}
         <div className="content-area"><ActiveView dashboard={dashboard} /></div>
         <footer className="workspace-footer">Muna workspace</footer>
       </main>
@@ -161,6 +227,7 @@ export default function AdminDashboard({ orgSlug = '' }) {
       {ws.selectedFlag && <FlagReviewModal flag={ws.selectedFlag} note={ws.flagReviewNote} error={ws.flagReviewError} onNoteChange={(note) => { ws.setFlagReviewNote(note); ws.setFlagReviewError('') }} onClose={() => ws.setSelectedFlag(null)} onReview={(decision) => ws.markFlagReviewed(ws.selectedFlag.id, decision)} />}
       {helpOpen && <HelpCenterModal onClose={() => setHelpOpen(false)} onNavigate={navigate} onOpenTour={() => { setHelpOpen(false); setTourOpen(true) }} />}
       {tourOpen && <WorkspaceTourModal onClose={() => setTourOpen(false)} onNavigate={navigate} />}
+      {appearanceOpen && <AppearanceModal prefs={prefs} onUpdate={updatePref} onReset={resetPrefs} onClose={() => setAppearanceOpen(false)} />}
     </div>
   )
 }

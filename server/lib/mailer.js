@@ -47,23 +47,41 @@ export function createMailer({
     })
     : null)
 
+  // A brief connection hiccup (rate limit, cold SMTP connection) should retry
+  // before giving up, so verification and invitation emails do get through.
+  const SEND_RETRIES = 2
+  const SEND_RETRY_MS = 1500
+  const retryDelay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
   async function deliver(message) {
     if (!enabled) {
       logger.warn(`[mail:disabled] "${message.subject}" to ${message.to} — ${message.link}`)
       return { delivered: false }
     }
-    try {
-      await mailTransport.sendMail({
-        from,
-        to: message.to,
-        subject: message.subject,
-        text: message.text,
-        html: message.html,
-      })
-      return { delivered: true }
-    } catch (error) {
-      logger.error(`[mail:error] failed to send "${message.subject}" to ${message.to}: ${error.message}`)
-      return { delivered: false, error: error.message }
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        await mailTransport.sendMail({
+          from,
+          to: message.to,
+          subject: message.subject,
+          text: message.text,
+          html: message.html,
+        })
+        return { delivered: true }
+      } catch (error) {
+        const temporary = error && (error.code === 'ETIMEDOUT'
+          || error.code === 'ECONNRESET'
+          || error.code === 'ECONNREFUSED'
+          || error.responseCode === 421
+          || error.responseCode === 450)
+        if (temporary && attempt < SEND_RETRIES) {
+          logger.warn(`[mail:retry] "${message.subject}" to ${message.to} failed (${error.message}); retrying`)
+          await retryDelay(SEND_RETRY_MS)
+          continue
+        }
+        logger.error(`[mail:error] failed to send "${message.subject}" to ${message.to}: ${error.message}`)
+        return { delivered: false, error: error.message }
+      }
     }
   }
 

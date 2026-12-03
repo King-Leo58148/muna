@@ -5,7 +5,7 @@
 
 .security-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
   gap: 28px;
 }
 
@@ -299,14 +299,60 @@
     display: none;
   }
 
-  .hero-section {
-    padding: 48px 0 40px;
+  .security-section,
+  .roles-section,
+  .cta-banner {
+    padding: 44px 0;
   }
-  .studio-panel {
-    padding: 20px 16px;
+
+  .security-grid,
+  .roles-grid {
+    gap: 16px;
   }
+
+  .sec-card,
+  .role-card {
+    padding: 20px 18px;
+  }
+
+  .sec-card p,
+  .role-desc {
+    margin-bottom: 14px;
+  }
+
+  .sec-list,
+  .role-features {
+    display: none;
+  }
+
   .cta-box {
-    padding: 36px 20px;
+    padding: 28px 18px;
+  }
+
+  .cta-box h2 {
+    font-size: 24px;
+  }
+
+  .cta-box p {
+    font-size: 14px;
+    margin-bottom: 20px;
+  }
+
+  .code-input,
+  .code-input-form .btn {
+    width: 100%;
+  }
+
+  .footer {
+    padding: 32px 0 24px;
+  }
+
+  .footer-top {
+    margin-bottom: 24px;
+  }
+
+  .footer-links {
+    gap: 24px 32px;
   }
 }
 
@@ -630,14 +676,37 @@
 @media (max-width: 600px) {
   .faq-page-content,
   .legal-content {
-    padding: 40px 18px 72px;
+    padding: 28px 16px 56px;
+  }
+
+  .legal-header-inner {
+    flex-wrap: wrap;
+    padding: 12px 16px;
+  }
+
+  .legal-toc {
+    padding: 12px 14px;
+    margin-bottom: 24px;
+    gap: 6px 12px;
+  }
+
+  .legal-section {
+    margin-bottom: 24px;
+  }
+
+  .legal-section p,
+  .legal-section li {
+    font-size: 15px;
+    line-height: 1.65;
   }
 
   .faq-item summary {
-    padding: 16px 18px;
+    padding: 14px 16px;
+    font-size: 14px;
   }
 
   .faq-item p {
-    padding: 0 18px 18px;
+    padding: 0 16px 16px;
+    font-size: 14px;
   }
 }

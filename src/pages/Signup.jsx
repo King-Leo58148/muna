@@ -125,8 +125,8 @@ export default function Signup() {
         if (result.csrfToken) cacheCsrfToken(result.csrfToken)
         setMentorSignupResult(result)
         setNotice(result.emailSent === false
-          ? `Workspace "${result.organisation.name}" created. The verification email could not be sent. Open the verification page to resend it.`
-          : `Workspace "${result.organisation.name}" created. Check your inbox to verify your email address and activate it.`)
+          ? `Workspace "${result.organisation.name}" created. The verification email could not be sent right now — you can resend it from the verification page.`
+          : `A verification code has been sent to ${email.trim()}. Open your inbox (and the spam folder if it is not there) to verify your email address and activate "${result.organisation.name}".`)
         return
       }
 
@@ -145,7 +145,9 @@ export default function Signup() {
         ? `You are already an active ${result.member.role} in ${result.organisation.name}.`
         : `Welcome to ${result.organisation.name}! You joined as ${result.member.role}.`
       setNotice(result.emailVerificationRequired
-        ? `${joined} Verify your email address before opening assessments${result.emailSent === false ? ' (we could not send the email; you can resend it after logging in)' : ' — check your inbox'}.`
+        ? (result.emailSent === false
+          ? `${joined} We could not send the verification email right now — you can resend it after logging in.`
+          : `A verification code has been sent to ${email.trim()}. Verify your email address before opening assessments — check your inbox (and the spam folder if it is not there).`)
         : joined)
     } catch (error) {
       // An unknown, expired, revoked or used-up code is a problem with the code field itself.
@@ -300,20 +302,28 @@ export default function Signup() {
             </Button>
           </form>
 
-          {mentorSignupResult && (
+          {mentorSignupResult && mentorSignupResult.emailSent !== false && (
+            <p className="auth-switch" role="status">
+              Check <strong>{email.trim()}</strong> for the verification code, then
+              {' '}<a href={mentorSignupResult.verificationToken
+                ? `/verify-email#token=${encodeURIComponent(mentorSignupResult.verificationToken)}`
+                : '/verify-email'}>
+                open the verification page
+              </a> to enter it.
+            </p>
+          )}
+          {mentorSignupResult && mentorSignupResult.emailSent === false && (
             <p className="auth-switch">
               <a href={mentorSignupResult.verificationToken
                 ? `/verify-email#token=${encodeURIComponent(mentorSignupResult.verificationToken)}`
                 : '/verify-email'}>
-                Open verification page
+                Open verification page to resend
               </a>
             </p>
           )}
-          {joinedResult?.emailVerificationRequired && joinedResult.verificationToken && (
-            <p className="auth-switch">
-              <a href={`/verify-email#token=${encodeURIComponent(joinedResult.verificationToken)}`}>
-                Verify your email (development link)
-              </a>
+          {joinedResult?.emailVerificationRequired && (
+            <p className="auth-switch" role="status">
+              Check <strong>{email.trim()}</strong> for the verification code. <a href="/verify-email">Open the verification page</a> to enter it.
             </p>
           )}
           {joinedResult && (
