@@ -1,7 +1,5 @@
 import Brand from '../components/ui/Brand'
-import DesktopOnlyGate from '../components/ui/DesktopOnlyGate'
 import { useEffect, useRef, useState } from 'react'
-import { useIsMobileViewport } from '../lib/useIsMobileViewport'
 import { dashboardViews } from './views/registry'
 import Icon from './DashboardIcon'
 import AdminLoginScreen from './components/AdminLoginScreen'
@@ -20,7 +18,6 @@ import './Dashboard.css'
 
 /** Mentor/admin organisation workspace shell rendered at `/o/:slug` or `#/dashboard`. */
 export default function AdminDashboard({ orgSlug = '' }) {
-  const isMobile = useIsMobileViewport()
   const ws = useDashboardWorkspace(orgSlug)
   const { prefs, updatePref, resetPrefs } = useDashboardAppearance(ws.admin?.id)
   const [activeView, setActiveView] = useState('Overview')
@@ -106,24 +103,6 @@ export default function AdminDashboard({ orgSlug = '' }) {
   const activeEntry = dashboardViews.find((view) => view.label === activeView) ?? dashboardViews[0]
   const ActiveView = activeEntry.Component
 
-  if (isMobile) {
-    return (
-      <DesktopOnlyGate
-        mode="screen"
-        badge="PC Required"
-        title="Open Muna Workspace on a PC"
-        description="Building assessments, grading drawings, and reviewing exam integrity are designed for desktop and laptop screens."
-        actions={(
-          <>
-            <a className="button button-primary" href="/">Back to home</a>
-            {ws.authStatus === 'authenticated' && (
-              <button type="button" className="button button-secondary" onClick={ws.handleLogout}>Sign out</button>
-            )}
-          </>
-        )}
-      />
-    )
-  }
 
   if (ws.authStatus === 'checking') {
     return (

@@ -128,7 +128,7 @@ export default function Reports({ dashboard }) {
             </section>
             <section className="panel assessment-stat">
               <span>Average score</span>
-              <strong>{analytics.summary.averageScorePercent}%</strong>
+              <strong>{analytics.summary.totalAttempts > 0 ? `${analytics.summary.averagePercent}%` : "—"}</strong>
             </section>
             <section className="panel assessment-stat">
               <span>Total attempts</span>
@@ -174,7 +174,7 @@ export default function Reports({ dashboard }) {
             <section className="panel attention-panel">
               <div className="panel-heading">
                 <div><h2>Attempt breakdown</h2><p>Lifecycle &amp; integrity summary</p></div>
-                <span className="attention-count">{analytics.summary.securityEventCount} events</span>
+                <span className="attention-count attention-count-wide">{analytics.summary.securityEventCount} {analytics.summary.securityEventCount === 1 ? "event" : "events"}</span>
               </div>
               <div className="report-breakdown-list">
                 <div><span>Participating mentees</span><strong>{analytics.summary.participatingCount}</strong></div>

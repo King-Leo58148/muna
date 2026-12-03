@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Button from '../components/ui/Button'
 import Input from '../components/ui/Input'
 import Brand from '../components/ui/Brand'
@@ -16,7 +16,7 @@ export default function VerifyEmail() {
   const [activeOrgSlug, setActiveOrgSlug] = useState('')
 
   const handleSubmit = async (event) => {
-    event.preventDefault()
+    event?.preventDefault()
     const cleanToken = token.trim()
     if (!cleanToken) {
       setStatus('error')
@@ -50,6 +50,16 @@ export default function VerifyEmail() {
       setMessage(error.message)
     }
   }
+
+  const autoSubmitted = useRef(false)
+  useEffect(() => {
+    // A link from the email carries the token, so verify straight away instead of waiting for a click.
+    if (token && !autoSubmitted.current) {
+      autoSubmitted.current = true
+      handleSubmit()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const handleResend = async () => {
     setResending(true)

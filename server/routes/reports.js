@@ -123,6 +123,7 @@ export function registerReportRoutes(router, db) {
         completedCount: completedMentees.size,
         completionRate: assignedCount > 0 ? Math.round((completedMentees.size / assignedCount) * 100) : 0,
         totalAttempts: attempts.length,
+        submittedCount: attempts.filter((a) => a.status === 'submitted').length,
         inProgressCount: attempts.filter((a) => a.status === 'in_progress').length,
         terminatedCount: attempts.filter((a) => a.status === 'terminated_focus_lost').length,
         expiredCount: attempts.filter((a) => a.status === 'expired').length,

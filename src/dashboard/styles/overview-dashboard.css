@@ -595,3 +595,11 @@
     grid-template-columns: 1fr;
   }
 }
+
+.attention-count.attention-count-wide {
+  width: auto;
+  min-width: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
