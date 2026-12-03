@@ -30,7 +30,9 @@ export default function LearnerBriefing({
   const cameraReady = !selected.requireCamera || cameraState === 'live'
   const blockedReason = !canAttempt
     ? 'Only the assigned mentee can start this assessment.'
-    : selected.availabilityState === 'upcoming'
+    : selected.upcoming
+      ? `Your mentor has scheduled this assessment${selected.availableFrom ? ` for ${formatDateTime(selected.availableFrom)}` : ''}. It opens here once it is ready, and you will get a reminder.`
+      : selected.availabilityState === 'upcoming'
       ? 'This assessment has not opened yet.'
       : selected.availabilityState === 'closed'
         ? 'This assessment has closed.'
@@ -39,10 +41,12 @@ export default function LearnerBriefing({
           : ''
   return (
     <div className="learner-briefing">
+      {selected.course && <p className="eyebrow">{selected.course}</p>}
       <h2 className="learner-exam-title">{selected.title}</h2>
+      {selected.upcoming && <p className="learner-id-badge">Upcoming</p>}
       {selected.description && <p className="assessment-description">{selected.description}</p>}
       <dl className="briefing-grid">
-        <div><dt>Questions</dt><dd>{selected.questionCount ?? selected.questions.length}</dd></div>
+        <div><dt>Questions</dt><dd>{selected.upcoming ? 'Being prepared' : (selected.questionCount ?? selected.questions.length)}</dd></div>
         <div><dt>Time limit</dt><dd>{selected.timeLimitMinutes ? `${selected.timeLimitMinutes} minutes` : 'Untimed'}</dd></div>
         <div>
           <dt>Attempts</dt>
@@ -53,7 +57,8 @@ export default function LearnerBriefing({
         </div>
         <div><dt>Navigation</dt><dd>{selected.navigationMode === 'sequential' ? 'Sequential (one by one)' : 'Free navigation'}</dd></div>
         <div><dt>Availability</dt><dd>
-          {selected.availabilityState === 'upcoming' && `Opens ${formatDateTime(selected.availableFrom)}`}
+          {selected.availabilityState === 'upcoming' && selected.availableFrom && `Opens ${formatDateTime(selected.availableFrom)}`}
+          {selected.upcoming && !selected.availableFrom && 'Date to be confirmed'}
           {selected.availabilityState === 'closed' && `Closed ${formatDateTime(selected.availableUntil)}`}
           {selected.availabilityState === 'open' && (selected.availableUntil ? `Open until ${formatDateTime(selected.availableUntil)}` : 'Open')}
         </dd></div>

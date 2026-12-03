@@ -62,6 +62,7 @@ function buildHandler() {
       : undefined,
     onInvitationEmail: (payload) => mailer.sendInvitationEmail(payload),
     onResultEmail: mailer.enabled ? (payload) => mailer.sendResultEmail(payload) : undefined,
+    onScheduleEmail: mailer.enabled ? (payload) => mailer.sendScheduleEmail(payload) : undefined,
     oauth: oauthConfigFromEnv(),
     questionGenerator: createCloudQuestionGenerator({ env }),
     // Vercel has no permanent disk: recordings need object storage (RECORDINGS_S3_*), otherwise recording is off.

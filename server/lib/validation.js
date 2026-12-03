@@ -59,10 +59,11 @@ export function validateAssessment(input) {
     return 'Assessment instructions must be 1000 characters or fewer.'
   }
   const questionIds = input.questionIds
-  if (!Array.isArray(questionIds) || questionIds.length === 0 || questionIds.length > 500 || questionIds.some((id) => typeof id !== 'string' || !id)) {
-    return 'Choose between 1 and 500 questions.'
+  if (!Array.isArray(questionIds) || questionIds.length > 500 || questionIds.some((id) => typeof id !== 'string' || !id)) {
+    return 'An assessment can hold up to 500 questions.'
   }
   if (new Set(questionIds).size !== questionIds.length) return 'A question cannot be added more than once.'
+  if (input.course !== undefined && (typeof input.course !== 'string' || input.course.trim().length > 80)) return 'Course name must be 80 characters or fewer.'
   const menteeIds = input.menteeIds
   const minMentees = input.assignAll ? 0 : 1
   if (!Array.isArray(menteeIds) || menteeIds.length < minMentees || menteeIds.length > 500 || menteeIds.some((id) => typeof id !== 'string' || !id)) {
@@ -146,6 +147,7 @@ export function normalizeAssessmentSettings(input) {
     requireFullscreen: input.requireFullscreen ? 1 : 0,
     sebBrowserExamKey,
     assignAll: input.assignAll ? 1 : 0,
+    course: typeof input.course === 'string' ? input.course.trim() : '',
   }
 }
 

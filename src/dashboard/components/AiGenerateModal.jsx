@@ -19,7 +19,7 @@ function answerKey(question) {
 }
 
 /** Generate draft questions with AI, review them, then add the chosen ones to the question bank. */
-export default function AiGenerateModal({ onClose, onAdded }) {
+export default function AiGenerateModal({ onClose, onAdded, extraTags = [] }) {
   const [topic, setTopic] = useState('')
   const [count, setCount] = useState('5')
   const [types, setTypes] = useState(['mcq', 'true_false', 'short_answer'])
@@ -96,7 +96,9 @@ export default function AiGenerateModal({ onClose, onAdded }) {
   }
 
   async function addToBank() {
-    const selected = drafts.filter((_, index) => chosen.includes(index))
+    const selected = drafts
+      .filter((_, index) => chosen.includes(index))
+      .map((draft) => ({ ...draft, tags: [...new Set([...(draft.tags || []), ...extraTags.filter(Boolean)])] }))
     if (selected.length === 0) {
       setError('Tick at least one question to add.')
       return
@@ -105,8 +107,8 @@ export default function AiGenerateModal({ onClose, onAdded }) {
     setError('')
     try {
       const { csrfToken } = await requestCsrfToken()
-      await apiRequest('/questions/import', { method: 'POST', csrfToken, body: { questions: selected } })
-      onAdded?.(selected.length)
+      const result = await apiRequest('/questions/import', { method: 'POST', csrfToken, body: { questions: selected } })
+      onAdded?.(selected.length, result.questions || [])
       onClose()
     } catch (requestError) {
       setError(requestError.message)

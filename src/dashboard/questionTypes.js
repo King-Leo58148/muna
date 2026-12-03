@@ -25,6 +25,7 @@ export function newQuestionDraft(type = 'mcq') {
     points: '1',
     difficulty: 'Medium',
     tagsText: '',
+    imageId: null,
     rubric: [],
   }
 }
@@ -45,6 +46,7 @@ export function questionToDraft(question) {
     points: String(question.points ?? 1),
     difficulty: question.difficulty || 'Medium',
     tagsText: Array.isArray(question.tags) ? question.tags.join(', ') : '',
+    imageId: question.imageId || null,
     rubric: Array.isArray(question.rubric) ? question.rubric.map((item) => ({ ...item })) : [],
   }
 }
@@ -62,6 +64,7 @@ export function draftToPayload(draft) {
     difficulty: draft.difficulty || 'Medium',
     instructions: (draft.instructions || '').trim(),
     tags,
+    ...(draft.imageId ? { imageId: draft.imageId } : {}),
     rubric: (draft.rubric || [])
       .filter((item) => item.criterion.trim())
       .map((item) => ({

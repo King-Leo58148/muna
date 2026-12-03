@@ -3,6 +3,7 @@ import PaginationBar from '../components/PaginationBar'
 import { getActiveOrganisationId } from '../services/adminApi'
 import AssessmentCard from './assessments/AssessmentCard'
 import AssessmentModal from './assessments/AssessmentModal'
+import AiGenerateModal from '../components/AiGenerateModal'
 import ExtraAttemptModal from './assessments/ExtraAttemptModal'
 import { assessmentToForm, formToPayload, newAssessmentForm, validateProctoringForm } from './assessments/assessmentFormUtils'
 import './Assessments.css'
@@ -23,7 +24,11 @@ export default function Assessments({ dashboard }) {
     releaseAssessmentResults,
     emailAssessmentResults,
     grantExtraAttempts,
+    notifyAssessment,
+    openQuestionModal,
+    addQuestionsToList,
   } = dashboard
+  const [aiOpen, setAiOpen] = useState(false)
   const [modalOpen, setModalOpen] = useState(false)
   const [form, setForm] = useState(newAssessmentForm)
   const [formError, setFormError] = useState('')
@@ -62,7 +67,6 @@ export default function Assessments({ dashboard }) {
   async function createAssessment(event) {
     event.preventDefault()
     if (!form.title.trim()) return setFormError('Add an assessment title.')
-    if (form.questionIds.length === 0) return setFormError('Choose at least one question from the question bank.')
     if (!form.assignAll && form.menteeIds.length === 0) return setFormError('Choose "All mentees" or pick at least one mentee.')
     if (form.availableFrom && form.availableUntil && new Date(form.availableUntil) <= new Date(form.availableFrom)) {
       return setFormError('The end time must be after the start time.')
@@ -95,6 +99,29 @@ export default function Assessments({ dashboard }) {
     try {
       await updateAssessmentStatus(assessment.id, status)
     } catch (error) {
+      setViewError(error.message)
+    }
+  }
+
+  function attachQuestions(added) {
+    setForm((current) => ({ ...current, questionIds: [...new Set([...current.questionIds, ...added.map((q) => q.id)])] }))
+    setFormError('')
+  }
+
+  function writeQuestionForAssessment() {
+    openQuestionModal({ draft: { tagsText: form.course || '' }, onCreated: (question) => attachQuestions([question]) })
+  }
+
+  async function handleNotify(assessment) {
+    setViewError('')
+    setViewNotice('Notifying mentees…')
+    try {
+      const { sent, failed, emailEnabled } = await notifyAssessment(assessment.id)
+      setViewNotice(!emailEnabled
+        ? 'Mentees will see this assessment as upcoming in their portal. Email is not set up, so no emails were sent.'
+        : `Mentees can now see "${assessment.title}" as upcoming. Emailed ${sent} mentee${sent === 1 ? '' : 's'}${failed ? `; ${failed} could not be sent` : ''}. They also get a reminder the day before it opens.`)
+    } catch (error) {
+      setViewNotice('')
       setViewError(error.message)
     }
   }
@@ -243,6 +270,7 @@ export default function Assessments({ dashboard }) {
                 onDownloadSeb={downloadSebConfig}
                 onReleaseResults={handleReleaseResults}
                 onEmailResults={handleEmailResults}
+                onNotify={handleNotify}
               />
             ))}
           </div>
@@ -250,7 +278,7 @@ export default function Assessments({ dashboard }) {
           <div className="assessment-empty">
             <span className="assessment-empty-mark">A</span>
             <strong>{assessments.length ? 'No assessments match your search.' : 'No assessments yet'}</strong>
-            <p>{assessments.length ? 'Try another title or mentee name.' : 'Create an assessment using questions from your question bank.'}</p>
+            <p>{assessments.length ? 'Try another title or mentee name.' : 'Set an assessment for a course. You can add or generate its questions now or later.'}</p>
             {!assessments.length && <button className="button button-primary" onClick={() => setModalOpen(true)}>Create your first assessment</button>}
           </div>
         )}
@@ -270,6 +298,15 @@ export default function Assessments({ dashboard }) {
           onToggleSelection={toggleSelection}
           onSubmit={createAssessment}
           onClose={closeModal}
+          onWriteQuestion={writeQuestionForAssessment}
+          onGenerateQuestions={() => setAiOpen(true)}
+        />
+      )}
+      {aiOpen && (
+        <AiGenerateModal
+          extraTags={[form.course]}
+          onClose={() => setAiOpen(false)}
+          onAdded={(_, added) => { addQuestionsToList(added); attachQuestions(added) }}
         />
       )}
 

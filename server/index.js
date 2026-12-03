@@ -75,6 +75,7 @@ const app = createApp({
   onVerificationEmail,
   onInvitationEmail: (payload) => mailer.sendInvitationEmail(payload),
   onResultEmail: mailer.enabled ? (payload) => mailer.sendResultEmail(payload) : undefined,
+  onScheduleEmail: mailer.enabled ? (payload) => mailer.sendScheduleEmail(payload) : undefined,
   oauth: oauthConfigFromEnv(),
   questionGenerator: createQuestionGenerator(),
   recordingStore,

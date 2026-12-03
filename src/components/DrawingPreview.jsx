@@ -1,4 +1,4 @@
-export default function DrawingPreview({ drawing }) {
+export default function DrawingPreview({ drawing, backgroundUrl }) {
   const strokes = Array.isArray(drawing?.strokes) ? drawing.strokes : []
   const altText = typeof drawing?.altText === 'string' ? drawing.altText : ''
 
@@ -13,7 +13,9 @@ export default function DrawingPreview({ drawing }) {
           aria-label={altText || `Submitted drawing with ${strokes.length} strokes`}
         >
           <rect x="0" y="0" width="100" height="60" fill="#ffffff" />
+          {backgroundUrl && <image href={backgroundUrl} x="0" y="0" width="100" height="60" preserveAspectRatio="xMidYMid meet" />}
           {strokes.map((stroke, index) => {
+            if (stroke.erase && backgroundUrl) return null // erasing on a picture only removes ink
             const color = stroke.erase ? '#ffffff' : (stroke.color || '#0F5C8C')
             const strokeWidth = stroke.erase ? 3.5 : Math.max(0.5, (stroke.width || 2) * 0.35)
             if (!stroke.points?.length) return null

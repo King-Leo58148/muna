@@ -10,6 +10,7 @@ const DPR_CAP = 2
 // normalized to 0..1 of the canvas box, so strokes survive resizes.
 function paintStroke(ctx, stroke, w, h) {
   if (!stroke?.points?.length) return
+  ctx.globalCompositeOperation = stroke.erase ? 'destination-out' : 'source-over'
   ctx.strokeStyle = stroke.erase ? '#FFFFFF' : stroke.color
   ctx.lineWidth = stroke.erase ? ERASER_WIDTH : stroke.width
   ctx.beginPath()
@@ -31,6 +32,7 @@ export default function DrawingCanvas({
   showAltText = true,
   altTextId = 'drawing-alt-text',
   disabled = false,
+  backgroundUrl,
 }) {
   const canvasRef = useRef(null)
   const strokesRef = useRef(value?.strokes || [])
@@ -137,6 +139,7 @@ export default function DrawingCanvas({
     stroke.points.push(point)
     const { w, h } = metricsRef.current
     const ctx = canvasRef.current.getContext('2d')
+    ctx.globalCompositeOperation = stroke.erase ? 'destination-out' : 'source-over'
     ctx.strokeStyle = stroke.erase ? '#FFFFFF' : stroke.color
     ctx.lineWidth = stroke.erase ? ERASER_WIDTH : stroke.width
     ctx.beginPath()
@@ -243,7 +246,8 @@ export default function DrawingCanvas({
 
       <canvas
         ref={canvasRef}
-        className="canvas-area"
+        className={`canvas-area${backgroundUrl ? ' canvas-area-image' : ''}`}
+        style={backgroundUrl ? { backgroundImage: `url(${backgroundUrl})` } : undefined}
         role="img"
         aria-label="Freehand drawing canvas, draw with mouse, touch or stylus"
         onPointerDown={handlePointerDown}

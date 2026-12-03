@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { getInvitationState } from '../dashboardData'
 import { draftToPayload, newQuestionDraft, questionToDraft } from '../questionTypes'
 import { downloadQuestionTemplate, parseQuestionFile } from '../questionImport'
@@ -21,6 +21,8 @@ export function useDashboardWorkspace(orgSlug = '') {
   const [newQuestion, setNewQuestion] = useState(() => newQuestionDraft())
   const [editingQuestionId, setEditingQuestionId] = useState(null)
   const [questionModalOpen, setQuestionModalOpen] = useState(false)
+  // Lets another screen (the assessment builder) open the question form and receive the saved question.
+  const questionCreatedRef = useRef(null)
   const [selectedAnswer, setSelectedAnswer] = useState(null)
   const [answerFeedback, setAnswerFeedback] = useState('')
   const [answerReviewError, setAnswerReviewError] = useState('')
@@ -86,6 +88,8 @@ export function useDashboardWorkspace(orgSlug = '') {
         ? current.map((item) => item.id === editingQuestionId ? response.question : item)
         : [response.question, ...current])
       if (!editingQuestionId) setSummary((current) => ({ ...current, totalQuestions: current.totalQuestions + 1 }))
+      if (!editingQuestionId) questionCreatedRef.current?.(response.question)
+      questionCreatedRef.current = null
       setNewQuestion(newQuestionDraft())
       setEditingQuestionId(null)
       setQuestionModalOpen(false)
@@ -183,6 +187,12 @@ export function useDashboardWorkspace(orgSlug = '') {
   const emailAssessmentResults = (assessmentId) => withAuth(async () => (
     apiRequest(`/assessments/${encodeURIComponent(assessmentId)}/email-results`, { method: 'POST', csrfToken })
   ))
+
+  const notifyAssessment = (assessmentId) => withAuth(async () => {
+    const result = await apiRequest(`/assessments/${encodeURIComponent(assessmentId)}/notify`, { method: 'POST', body: {}, csrfToken })
+    setAssessments((current) => current.map((assessment) => assessment.id === assessmentId ? { ...assessment, announcedAt: result.announcedAt } : assessment))
+    return result
+  })
 
   const grantExtraAttempts = (assessmentId, input) => withAuth(async () => {
     const response = await apiRequest(`/assessments/${encodeURIComponent(assessmentId)}/extra-attempts`, { method: 'POST', body: input, csrfToken })
@@ -327,9 +337,15 @@ export function useDashboardWorkspace(orgSlug = '') {
       setQuestionModalOpen(true)
     },
     deleteQuestion,
-    openQuestionModal: () => {
+    addQuestionsToList: (added) => {
+      setQuestions((current) => [...added, ...current.filter((q) => !added.some((a) => a.id === q.id))])
+      setSummary((current) => ({ ...current, totalQuestions: current.totalQuestions + added.length }))
+    },
+    openQuestionModal: (preset) => {
+      const options = preset && !preset.nativeEvent ? preset : {}
+      questionCreatedRef.current = options.onCreated || null
       setEditingQuestionId(null)
-      setNewQuestion(newQuestionDraft())
+      setNewQuestion({ ...newQuestionDraft(), ...(options.draft || {}) })
       setUploadError('')
       setQuestionModalOpen(true)
     },
@@ -351,6 +367,7 @@ export function useDashboardWorkspace(orgSlug = '') {
     deleteAssessment,
     releaseAssessmentResults,
     emailAssessmentResults,
+    notifyAssessment,
     grantExtraAttempts,
     createMentee,
     updateMentee,

@@ -99,6 +99,11 @@ export default function LearnerRunner({
               </span>
             </legend>
             {question.instructions && <p className="learner-question-instructions">{question.instructions}</p>}
+            {question.imageId && type !== 'drawing' && (
+              <a className="learner-question-image" href={`/api/question-images/${question.imageId}`} target="_blank" rel="noreferrer">
+                <img src={`/api/question-images/${question.imageId}`} alt="Diagram for this question (opens larger)" />
+              </a>
+            )}
 
             {(type === 'mcq' || type === 'true_false') && question.options.map((option) => (
               <label key={option}>
@@ -157,6 +162,7 @@ export default function LearnerRunner({
                 value={answers[question.id] || { strokes: [], altText: '' }}
                 onChange={(nextDrawing) => setAnswers((current) => ({ ...current, [question.id]: nextDrawing }))}
                 altTextId={`drawing-alt-${question.id}`}
+                backgroundUrl={question.imageId ? `/api/question-images/${question.imageId}` : undefined}
               />
             )}
 

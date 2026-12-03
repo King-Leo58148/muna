@@ -166,3 +166,53 @@ export function resultEmail({ appBaseUrl, name, assessmentTitle, organisationNam
     }),
   }
 }
+
+function formatWhen(iso, timeZone) {
+  if (!iso) return ''
+  try {
+    return new Intl.DateTimeFormat('en-GB', { dateStyle: 'full', timeStyle: 'short', timeZone }).format(new Date(iso))
+  } catch {
+    return iso
+  }
+}
+
+/** "An exam has been set" (kind 'announce') or "Your exam is coming up" (kind 'reminder'). */
+export function scheduleEmail({ appBaseUrl, kind, name, assessmentTitle, course, organisationName, availableFrom, availableUntil, timeLimitMinutes, link, timeZone = 'Africa/Accra' }) {
+  const reminder = kind === 'reminder'
+  const opens = formatWhen(availableFrom, timeZone)
+  const closes = formatWhen(availableUntil, timeZone)
+  const label = course ? `${course}: ${assessmentTitle}` : assessmentTitle
+  const where = organisationName ? ` in ${organisationName}` : ''
+  const details = [
+    opens ? `Opens: ${opens}` : 'Opens: your mentor will publish it soon',
+    closes ? `Closes: ${closes}` : '',
+    timeLimitMinutes ? `Time limit: ${timeLimitMinutes} minutes` : '',
+  ].filter(Boolean)
+  const intro = reminder
+    ? `This is a reminder that "${label}"${where} is coming up.`
+    : `Your mentor has set "${label}"${where}.`
+  const card = `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:${BRAND.field};border:1px solid ${BRAND.rule};border-radius:12px">
+                <tr><td style="padding:18px 22px;font-family:${BRAND.font};font-size:15px;line-height:1.7;color:${BRAND.ink}">
+                  <div style="font-size:12px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:${BRAND.muted}">${escapeHtml(course || 'Assessment')}</div>
+                  <div style="font-size:20px;font-weight:800;color:${BRAND.accent};padding:2px 0 8px">${escapeHtml(assessmentTitle)}</div>
+                  ${details.map((line) => `<div>${escapeHtml(line)}</div>`).join('')}
+                </td></tr>
+              </table>`
+  return {
+    subject: reminder ? `Reminder: ${label} is coming up` : `New assessment set: ${label}`,
+    text: [`Hi ${name || 'there'},`, '', intro, '', ...details, '', 'Open your assessments:', link].join('\n'),
+    html: renderEmail({
+      appBaseUrl,
+      preheader: opens ? `${label} opens ${opens}.` : `${label} has been set.`,
+      heading: reminder ? 'Your assessment is coming up' : 'A new assessment has been set',
+      blocks: [
+        `Hi ${escapeHtml(name || 'there')},`,
+        escapeHtml(intro),
+        card,
+        'Make sure you can sit it on a PC or laptop with a stable connection.',
+      ],
+      button: { label: 'View my assessments', href: link },
+      footnote: 'You are receiving this because your mentor assigned you this assessment on Muna.',
+    }),
+  }
+}

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { QUESTION_TYPE_LABELS } from '../../questionTypes'
 
 /** Modal dialog for creating or editing a draft assessment and its delivery rules. */
@@ -11,7 +12,14 @@ export default function AssessmentModal({
   onToggleSelection,
   onSubmit,
   onClose,
+  onWriteQuestion,
+  onGenerateQuestions,
 }) {
+  const [showAllQuestions, setShowAllQuestions] = useState(false)
+  const course = (form.course || '').trim().toLowerCase()
+  const courses = [...new Set(questions.flatMap((q) => q.tags || []).filter(Boolean))].sort()
+  const inCourse = (q) => !course || (q.tags || []).some((tag) => tag.toLowerCase() === course)
+  const visibleQuestions = questions.filter((q) => showAllQuestions || inCourse(q) || form.questionIds.includes(q.id))
   return (
     <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
       <section className="modal-card assessment-modal" role="dialog" aria-modal="true" aria-labelledby="create-assessment-title">
@@ -20,7 +28,13 @@ export default function AssessmentModal({
           <button className="icon-button" onClick={onClose} aria-label="Close">×</button>
         </div>
         <form onSubmit={onSubmit}>
-          <label className="form-label">Assessment title<input autoFocus maxLength="120" required value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} placeholder="e.g. Algebra foundations" /></label>
+          <div className="assessment-rules-grid">
+            <label className="form-label">Assessment title<input autoFocus maxLength="120" required value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} placeholder="e.g. Mid-semester exam" /></label>
+            <label className="form-label">Course <span className="assessment-optional">(groups its questions)</span>
+              <input list="assessment-course-list" maxLength="80" value={form.course || ''} onChange={(event) => setForm({ ...form, course: event.target.value })} placeholder="e.g. EE 201 Circuits" />
+              <datalist id="assessment-course-list">{courses.map((name) => <option key={name} value={name} />)}</datalist>
+            </label>
+          </div>
           <label className="form-label">Instructions <span className="assessment-optional">(optional)</span><textarea rows="2" maxLength="1000" value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} placeholder="Tell mentees what to expect..." /></label>
 
           <div className="assessment-rules-grid">
@@ -133,13 +147,19 @@ export default function AssessmentModal({
           <p className="assessment-choice-empty">Strict web mode and camera-required exams lock the screen. Leaving the page, full screen or the camera view is a strike, and reaching the limit auto-submits. Browser controls can&apos;t stop a second device or a phone camera; recordings and the event log help mentors spot that.</p>
 
           <fieldset className="assessment-choice-group">
-            <legend>Choose questions <span>{form.questionIds.length} selected</span></legend>
-            {questions.length ? questions.map((question) => (
+            <legend>Questions <span>{form.questionIds.length} selected</span></legend>
+            <div className="assessment-question-tools">
+              <button type="button" className="button button-secondary button-sm" onClick={onWriteQuestion}>+ Write a question</button>
+              <button type="button" className="button button-secondary button-sm" onClick={onGenerateQuestions}>✦ Generate with AI</button>
+              {course && <label className="checkbox-inline"><input type="checkbox" checked={showAllQuestions} onChange={(event) => setShowAllQuestions(event.target.checked)} /><span>Show questions from other courses</span></label>}
+            </div>
+            <p className="assessment-choice-empty">New questions are tagged with this course and added here. You can save the assessment with no questions, notify mentees of the date, and add questions later. Publishing needs at least one.</p>
+            {visibleQuestions.length ? visibleQuestions.map((question) => (
               <label className={`assessment-choice ${form.questionIds.includes(question.id) ? 'assessment-choice-selected' : ''}`} key={question.id}>
                 <input type="checkbox" checked={form.questionIds.includes(question.id)} onChange={() => onToggleSelection('questionIds', question.id)} />
                 <span><strong>{question.prompt}</strong><small>{question.id} · {QUESTION_TYPE_LABELS[question.type || 'mcq']} · {question.points ?? 1} pts</small></span>
               </label>
-            )) : <p className="assessment-choice-empty">Add questions to the question bank before creating an assessment.</p>}
+            )) : <p className="assessment-choice-empty">{course ? 'No questions for this course yet. Write or generate some above.' : 'No questions yet. Write or generate some above.'}</p>}
           </fieldset>
           <fieldset className="assessment-choice-group">
             <legend>Assign to mentees <span>{form.assignAll ? 'Everyone' : `${form.menteeIds.length} selected`}</span></legend>
@@ -154,7 +174,7 @@ export default function AssessmentModal({
               </label>
             ))}
           </fieldset>
-          <p className="assessment-draft-note">This creates a draft. Review the selected questions, delivery rules, and mentees, then publish it to make it available.</p>
+          <p className="assessment-draft-note">This saves a draft. Use “Notify mentees” to tell them the date before it is ready, then publish once it has questions.</p>
           {formError && <p className="inline-message error-message" role="alert">{formError}</p>}
           <div className="modal-actions"><button type="button" className="button button-secondary" onClick={onClose}>Cancel</button><button type="submit" className="button button-primary">{editing ? 'Save draft' : 'Create draft'}</button></div>
         </form>

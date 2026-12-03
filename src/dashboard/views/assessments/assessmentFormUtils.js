@@ -39,6 +39,7 @@ function fromDatetimeLocal(value) {
 export function newAssessmentForm() {
   return {
     title: '',
+    course: '',
     description: '',
     questionIds: [],
     menteeIds: [],
@@ -70,6 +71,7 @@ export function newAssessmentForm() {
 export function assessmentToForm(assessment) {
   return {
     title: assessment.title,
+    course: assessment.course || '',
     description: assessment.description,
     questionIds: [...assessment.questionIds],
     menteeIds: [...assessment.menteeIds],
@@ -108,6 +110,7 @@ function passwordField(typed, clear) {
 export function formToPayload(form) {
   return {
     title: form.title.trim(),
+    course: (form.course || '').trim(),
     description: form.description.trim(),
     questionIds: [...form.questionIds],
     menteeIds: form.assignAll ? [] : [...form.menteeIds],

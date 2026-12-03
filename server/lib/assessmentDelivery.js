@@ -289,9 +289,10 @@ export function finalizeAttemptRecord(db, {
         earnedPoints: 0,
         autoGraded: !manualType,
         needsReview: manualType,
+        imageId: question.imageId || null,
       })
     } else {
-      gradedItems.push(graded)
+      gradedItems.push({ ...graded, imageId: question.imageId || null })
     }
   }
 

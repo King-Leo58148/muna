@@ -8,6 +8,8 @@ import { QUESTION_TYPE_LABELS, QUESTION_TYPE_OPTIONS, summarizeAnswerKey } from 
 export default function QuestionBank({ dashboard }) {
   const { questions, pagination, goToPage, search, openQuestionModal, downloadTemplate, handleQuestionUpload, uploadMessage, uploadError, fileInput, editQuestion, deleteQuestion } = dashboard
   const [typeFilter, setTypeFilter] = useState('All types')
+  const [courseFilter, setCourseFilter] = useState('')
+  const courses = useMemo(() => [...new Set(questions.flatMap((q) => q.tags || []).filter(Boolean))].sort(), [questions])
   const [aiOpen, setAiOpen] = useState(false)
   const [aiMessage, setAiMessage] = useState('')
 
@@ -16,8 +18,9 @@ export default function QuestionBank({ dashboard }) {
     const matchesType = typeFilter === 'All types' || type === typeFilter
     const tags = (question.tags || []).join(' ')
     const matchesSearch = `${question.prompt} ${question.id} ${tags}`.toLowerCase().includes(search.toLowerCase())
-    return matchesType && matchesSearch
-  }), [questions, search, typeFilter])
+    const matchesCourse = !courseFilter || (question.tags || []).includes(courseFilter)
+    return matchesType && matchesSearch && matchesCourse
+  }), [questions, search, typeFilter, courseFilter])
 
   return (
     <>
@@ -32,10 +35,18 @@ export default function QuestionBank({ dashboard }) {
         {uploadError && <p className="inline-message error-message" role="alert">{uploadError}</p>}
         <div className="panel-heading question-list-heading">
           <div><h2>All questions <span className="muted-count">{questions.length}</span></h2><p>Questions available for your assessments</p></div>
+          <div className="button-row">
+          {courses.length > 0 && (
+            <select className="select-button filter-select" value={courseFilter} onChange={(event) => setCourseFilter(event.target.value)} aria-label="Filter questions by course or tag">
+              <option value="">All courses</option>
+              {courses.map((name) => <option key={name} value={name}>{name}</option>)}
+            </select>
+          )}
           <select className="select-button filter-select" value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)} aria-label="Filter questions by type">
             <option value="All types">All types</option>
             {QUESTION_TYPE_OPTIONS.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
           </select>
+          </div>
         </div>
         <div className="table-wrap"><table><thead><tr><th>QUESTION</th><th>TYPE</th><th>POINTS</th><th>GRADING / KEY</th><th></th></tr></thead><tbody>
           {filteredQuestions.map((question) => {

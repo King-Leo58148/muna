@@ -385,3 +385,13 @@
     max-width: none;
   }
 }
+
+/* Drawing on top of a question image (e.g. circling parts of a circuit). Same 5:3 box as the mentor's review. */
+.canvas-area.canvas-area-image {
+  height: auto;
+  aspect-ratio: 5 / 3;
+  background-color: #ffffff;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: contain;
+}

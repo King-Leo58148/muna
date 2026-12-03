@@ -142,6 +142,7 @@ export function normalizeQuestionInput(input) {
   let options = []
   let correctAnswer = ''
   const config = { instructions }
+  if (typeof input.imageId === 'string' && /^IMG-[A-F0-9]{8,32}$/.test(input.imageId)) config.imageId = input.imageId
 
   if (type === 'mcq') {
     options = input.options.map((o) => o.trim())
@@ -186,6 +187,7 @@ export function sanitizeQuestionForLearner(question) {
     difficulty: question.difficulty,
     tags: question.tags,
     instructions: question.instructions,
+    imageId: question.imageId || null,
     partialCredit: question.partialCredit,
     rubric: question.rubric,
     autoGradable:

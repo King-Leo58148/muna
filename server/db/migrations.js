@@ -183,6 +183,19 @@ export function runMigrations(db) {
   ensureColumn('assessment_attempts', 'furthest_position', 'INTEGER NOT NULL DEFAULT 0')
   // 1 = every mentee in the workspace, including ones who join later, is assigned automatically.
   ensureColumn('assessments', 'assign_all', 'INTEGER NOT NULL DEFAULT 0')
+  // Course grouping, and scheduling: mentees can be told about an exam before its questions exist.
+  ensureColumn('assessments', 'course', "TEXT NOT NULL DEFAULT ''")
+  ensureColumn('assessments', 'announced_at', 'TEXT')
+  ensureColumn('assessments', 'reminder_sent_at', 'TEXT')
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS question_images (
+      id TEXT PRIMARY KEY,
+      organisation_id TEXT NOT NULL,
+      mime TEXT NOT NULL,
+      data TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    )
+  `)
 
   // Rebuild security_events when its event_type CHECK predates the current integrity event list.
   const eventsTableSql = db.prepare(

@@ -73,7 +73,7 @@ export default function AnswerReviewModal({ answer, feedback, error, onFeedbackC
                   </div>
 
                   {item.type === 'drawing' ? (
-                    <DrawingPreview drawing={item.response} />
+                    <DrawingPreview drawing={item.response} backgroundUrl={item.imageId ? `/api/question-images/${item.imageId}` : undefined} />
                   ) : (
                     <div className="answer-detail">
                       <span>STUDENT RESPONSE</span>

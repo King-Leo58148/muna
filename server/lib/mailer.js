@@ -1,6 +1,6 @@
 import process from 'node:process'
 import nodemailer from 'nodemailer'
-import { invitationEmail, resultEmail, verificationEmail } from './emailTemplates.js'
+import { invitationEmail, resultEmail, scheduleEmail, verificationEmail } from './emailTemplates.js'
 
 function normalizeBaseUrl(url) {
   return String(url || '').trim().replace(/\/+$/, '')
@@ -94,6 +94,10 @@ export function createMailer({
     async sendInvitationEmail({ email, token, acceptPath, role, organisationName, inviterName }) {
       const link = buildInvitationLink(appBaseUrl, acceptPath, token)
       return deliver({ to: email, link, ...invitationEmail({ appBaseUrl, role, organisationName, inviterName, link }) })
+    },
+    async sendScheduleEmail({ email, menteeId, ...details }) {
+      const link = `${normalizeBaseUrl(appBaseUrl)}/#/learner/${encodeURIComponent(menteeId)}`
+      return deliver({ to: email, link, ...scheduleEmail({ appBaseUrl, ...details, link, timeZone: process.env.APP_TIMEZONE || 'Africa/Accra' }) })
     },
     async sendResultEmail({ email, menteeId, assessmentId, ...details }) {
       const link = `${normalizeBaseUrl(appBaseUrl)}/#/learner?menteeId=${encodeURIComponent(menteeId)}&assessmentId=${encodeURIComponent(assessmentId)}`

@@ -328,3 +328,18 @@
 .lockdown-error {
   margin-top: 12px;
 }
+
+.learner-question-image {
+  display: block;
+  margin: 8px 0 14px;
+}
+
+.learner-question-image img {
+  display: block;
+  max-width: 100%;
+  max-height: 420px;
+  border: 1px solid #eceef4;
+  border-radius: 10px;
+  background: #fff;
+  object-fit: contain;
+}

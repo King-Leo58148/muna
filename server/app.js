@@ -1,3 +1,4 @@
+import process from 'node:process'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import express from 'express'
@@ -6,7 +7,7 @@ import rateLimit from 'express-rate-limit'
 import helmet from 'helmet'
 import { ensureWorkspaceBootstrap } from './db.js'
 import { SQLiteSessionStore } from './sqlite-session-store.js'
-import { createAuthMiddleware, requireAuth } from './middleware/auth.js'
+import { createAuthMiddleware, requireAuth, verifyCsrf } from './middleware/auth.js'
 import { registerAuthRoutes } from './routes/auth.js'
 import {
   createMemberInvitationHandlers,
@@ -17,6 +18,8 @@ import {
 import { registerOrganisationRoutes } from './routes/organisations.js'
 import { registerLearnerRoutes } from './routes/learner.js'
 import { registerQuestionRoutes } from './routes/questions.js'
+import { registerQuestionImageRoutes } from './routes/questionImages.js'
+import { registerReminderRoute } from './routes/reminders.js'
 import { registerMenteeRoutes } from './routes/mentees.js'
 import { registerAssessmentRoutes } from './routes/assessments.js'
 import { registerReviewRoutes } from './routes/reviews.js'
@@ -40,6 +43,7 @@ export function createApp({
   onVerificationEmail,
   onInvitationEmail,
   onResultEmail,
+  onScheduleEmail,
   oauth = { providers: {} },
   questionGenerator = null,
   recordingStore = null,
@@ -106,7 +110,9 @@ export function createApp({
     db.prepare('SELECT 1').get()
     res.set('Cache-Control', 'no-store').json({ ok: true })
   })
-  app.use(express.json({ limit: '512kb' }))
+  const jsonBody = express.json({ limit: '512kb' })
+  const imageBody = express.json({ limit: '3mb' }) // question images arrive as base64 data URLs
+  app.use((req, res, next) => (req.path === '/api/question-images' ? imageBody : jsonBody)(req, res, next))
   app.use(session({
     name: 'muna.sid',
     secret: sessionSecret,
@@ -147,11 +153,14 @@ export function createApp({
   registerOrganisationRoutes(router, { db, requireVerifiedEmail: auth.requireVerifiedEmail })
   registerOrgScopedAdminRoutes(router, { auth, handlers: memberInviteHandlers })
 
+  registerReminderRoute(router, db, { onScheduleEmail, cronSecret: process.env.CRON_SECRET })
+  registerQuestionImageRoutes(router, db, { requireAuth, verifyCsrf })
+
   router.use(requireAuth, auth.requireVerifiedEmail, auth.resolveOrgContext)
 
   registerQuestionRoutes(router, db, { questionGenerator })
   registerMenteeRoutes(router, db)
-  registerAssessmentRoutes(router, db, { onResultEmail, recordingEnabled: Boolean(recordingStore) })
+  registerAssessmentRoutes(router, db, { onResultEmail, onScheduleEmail, recordingEnabled: Boolean(recordingStore) })
   registerReviewRoutes(router, db)
   registerReportRoutes(router, db)
   registerRecordingReviewRoutes(router, { db, recordingStore })

@@ -1,5 +1,6 @@
 import Icon from '../DashboardIcon'
 import { QUESTION_TYPE_OPTIONS } from '../questionTypes'
+import QuestionImageField from './QuestionImageField'
 
 export default function QuestionModal({ question, editing = false, onQuestionChange, error, onClose, onSubmit }) {
   const type = question.type || 'mcq'
@@ -116,6 +117,9 @@ export default function QuestionModal({ question, editing = false, onQuestionCha
               placeholder="Write your question..."
             />
           </label>
+
+          <QuestionImageField imageId={question.imageId} onChange={(imageId) => onQuestionChange({ ...question, imageId })} />
+          {type === 'drawing' && question.imageId && <p className="assessment-choice-empty">Mentees draw on top of this image, so they can circle or label parts of it.</p>}
 
           <div className="form-row">
             <label className="form-label">Instructions <span className="assessment-optional">(optional)</span>

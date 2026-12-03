@@ -13,6 +13,7 @@ export default function AssessmentCard({
   onDownloadSeb,
   onReleaseResults,
   onEmailResults,
+  onNotify,
 }) {
   const assignedMentees = assessment.menteeIds
     .map((menteeId) => mentees.find((mentee) => mentee.id === menteeId))
@@ -36,7 +37,9 @@ export default function AssessmentCard({
         <div className="assessment-title-line">
           <h3>{assessment.title}</h3>
           <span className={`assessment-status ${STATUS_CLASS[assessment.status]}`}>{assessment.status}</span>
+          {assessment.status === 'Draft' && assessment.announcedAt && <span className="assessment-status assessment-status-published">Mentees notified</span>}
         </div>
+        {assessment.course && <p className="assessment-course">{assessment.course}</p>}
         {assessment.description && <p className="assessment-description">{assessment.description}</p>}
         <div className="assessment-delivery-tags">
           <span>{assessment.questionIds.length} questions</span>
@@ -88,7 +91,8 @@ export default function AssessmentCard({
           <>
             <button className="small-button" onClick={() => onEdit(assessment)}>Edit</button>
             <button className="small-button" onClick={() => onDelete(assessment)}>Delete</button>
-            <button className="button button-primary assessment-action-button" onClick={() => onToggleStatus(assessment)}>Publish</button>
+            {onNotify && <button className="small-button" onClick={() => onNotify(assessment)}>{assessment.announcedAt ? 'Notify again' : 'Notify mentees'}</button>}
+            <button className="button button-primary assessment-action-button" disabled={assessment.questionIds.length === 0} title={assessment.questionIds.length === 0 ? 'Add at least one question first' : undefined} onClick={() => onToggleStatus(assessment)}>Publish</button>
           </>
         ) : (
           <>

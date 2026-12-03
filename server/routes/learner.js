@@ -40,7 +40,8 @@ export function registerLearnerRoutes(router, { db, checkLearnerAccess }) {
     const rows = db.prepare(`
       SELECT a.* FROM assessments a
       JOIN assessment_assignments aa ON aa.assessment_id = a.id
-      WHERE aa.mentee_id = ? AND a.organisation_id = ? AND a.status = 'Published'
+      WHERE aa.mentee_id = ? AND a.organisation_id = ?
+        AND (a.status = 'Published' OR (a.status = 'Draft' AND a.announced_at IS NOT NULL))
       ORDER BY a.created_at DESC
     `).all(req.params.menteeId, mentee.organisation_id || 'ORG-DEFAULT')
 
@@ -77,6 +78,9 @@ export function registerLearnerRoutes(router, { db, checkLearnerAccess }) {
           id: row.id,
           title: row.title,
           description: row.description,
+          course: row.course || '',
+          // Announced but not published yet: shown so mentees can plan, but it cannot be started.
+          upcoming: row.status !== 'Published',
           maxAttempts: allowance.allowedAttempts,
           baseMaxAttempts: allowance.baseAttempts,
           extraAttempts: allowance.extraAttempts,
