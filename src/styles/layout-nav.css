@@ -16,6 +16,10 @@
   .content-wrap {
     padding: 0 16px;
   }
+
+  .mobile-menu-links {
+    padding: 8px 16px 16px;
+  }
 }
 
 /* Navigation */

@@ -114,7 +114,7 @@ export default function ActionModal({ isOpen, onClose, modalType }) {
           borderRadius: '16px',
           maxWidth: '480px',
           width: '100%',
-          padding: '32px',
+          padding: 'clamp(20px, 5vw, 32px)',
           boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1)'
         }}
         onClick={(e) => e.stopPropagation()}
@@ -143,7 +143,7 @@ export default function ActionModal({ isOpen, onClose, modalType }) {
 
         {modalType === 'join' ? (
           <>
-            <h3 id="modal-heading" style={{ fontSize: '20px', fontWeight: 700, marginBottom: '8px' }}>
+            <h3 id="modal-heading" style={{ fontSize: '20px', fontWeight: 700, marginBottom: '8px', paddingRight: '40px' }}>
               Enter Organisation Join Code
             </h3>
             <p style={{ fontSize: '14px', color: 'var(--ink2)', marginBottom: '20px' }}>
@@ -200,7 +200,7 @@ export default function ActionModal({ isOpen, onClose, modalType }) {
           </>
         ) : (
           <>
-            <h3 id="modal-heading" style={{ fontSize: '20px', fontWeight: 700, marginBottom: '8px' }}>
+            <h3 id="modal-heading" style={{ fontSize: '20px', fontWeight: 700, marginBottom: '8px', paddingRight: '40px' }}>
               Mentor Workspace Portal
             </h3>
             <p style={{ fontSize: '14px', color: 'var(--ink2)', marginBottom: '20px' }}>

@@ -262,7 +262,7 @@
   text-align: center;
 }
 
-@media (max-width: 800px) {
+@media (max-width: 900px) {
   .auth-page {
     grid-template-columns: 1fr;
   }
@@ -273,11 +273,12 @@
 
   .auth-panel {
     min-height: 100vh;
-    padding: 40px 24px;
+    padding: 32px 20px;
   }
 
   .auth-mobile-brand {
     display: inline-flex;
+    margin-bottom: 24px;
   }
 }
 

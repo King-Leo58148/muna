@@ -35,12 +35,11 @@ async function loadProviders(attempts = 2) {
 }
 
 const PROVIDERS = [
-  { id: 'google', label: 'Google' },
   { id: 'github', label: 'GitHub' },
 ]
 
 /**
- * "Continue with Google / GitHub" buttons. They are always shown; a provider the server has not switched on
+ * "Continue with GitHub" button (Google is hidden until its OAuth keys are set up). They are always shown; a provider the server has not switched on
  * (or a server that cannot be reached) explains itself on click instead of opening a broken page.
  */
 export default function SsoButtons({ returnTo = '', divider = 'or' }) {
@@ -67,7 +66,7 @@ export default function SsoButtons({ returnTo = '', divider = 'or' }) {
     }
     setMessage(current
       ? `${provider.label} sign-in hasn't been switched on for this site yet. Use your email and password for now.`
-      : 'Google and GitHub sign-in need Muna\'s server, which is not reachable from this site right now. Please try again later.')
+      : 'GitHub sign-in needs Muna\'s server, which is not reachable from this site right now. Please try again later.')
   }
 
   return (

@@ -275,7 +275,8 @@
 
 /* Responsive adjustments */
 @media (max-width: 1000px) {
-  .nav-links {
+  .nav-links,
+  .nav-actions .btn {
     display: none;
   }
 
@@ -290,69 +291,87 @@
   }
 }
 
-@media (max-width: 600px) {
-  .nav-content {
-    height: 64px;
-  }
-
-  .nav-actions .btn {
-    display: none;
-  }
-
+@media (max-width: 760px) {
   .security-section,
   .roles-section,
   .cta-banner {
-    padding: 44px 0;
+    padding: 42px 0;
   }
 
   .security-grid,
   .roles-grid {
-    gap: 16px;
+    gap: 14px;
   }
 
   .sec-card,
   .role-card {
-    padding: 20px 18px;
+    padding: 20px 16px;
+  }
+
+  .sec-icon-box {
+    width: 40px;
+    height: 40px;
+    margin-bottom: 14px;
   }
 
   .sec-card p,
   .role-desc {
-    margin-bottom: 14px;
+    margin-bottom: 12px;
   }
 
   .sec-list,
   .role-features {
     display: none;
   }
+}
+
+@media (max-width: 600px) {
+  .nav-content {
+    height: 60px;
+  }
 
   .cta-box {
-    padding: 28px 18px;
+    padding: 26px 16px;
   }
 
   .cta-box h2 {
-    font-size: 24px;
+    font-size: 22px;
   }
 
   .cta-box p {
     font-size: 14px;
-    margin-bottom: 20px;
+    margin-bottom: 18px;
   }
 
   .code-input,
   .code-input-form .btn {
+    min-width: 0;
     width: 100%;
   }
 
   .footer {
-    padding: 32px 0 24px;
+    padding: 28px 0 22px;
   }
 
   .footer-top {
-    margin-bottom: 24px;
+    margin-bottom: 20px;
+    gap: 18px;
+  }
+
+  .footer-brand p {
+    display: none;
   }
 
   .footer-links {
-    gap: 24px 32px;
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px 24px;
+  }
+
+  .footer-bottom {
+    padding-top: 16px;
+    font-size: 12px;
   }
 }
 
@@ -676,7 +695,7 @@
 @media (max-width: 600px) {
   .faq-page-content,
   .legal-content {
-    padding: 28px 16px 56px;
+    padding: 24px 16px 48px;
   }
 
   .legal-header-inner {
@@ -685,13 +704,16 @@
   }
 
   .legal-toc {
-    padding: 12px 14px;
-    margin-bottom: 24px;
-    gap: 6px 12px;
+    display: none;
+  }
+
+  .legal-summary-grid {
+    grid-template-columns: 1fr;
+    margin-bottom: 20px;
   }
 
   .legal-section {
-    margin-bottom: 24px;
+    margin-bottom: 22px;
   }
 
   .legal-section p,
@@ -708,5 +730,15 @@
   .faq-item p {
     padding: 0 16px 16px;
     font-size: 14px;
+  }
+
+  .faq-footer-card {
+    margin-top: 28px;
+    padding: 18px;
+  }
+
+  .faq-footer-actions,
+  .faq-footer-actions .btn {
+    width: 100%;
   }
 }

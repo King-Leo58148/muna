@@ -20,7 +20,7 @@ const FAQ_CATEGORIES = [
         a: 'Ask your mentor for an invitation link or code. You can open the invite link directly, click "Join with code" in the navigation bar, or enter the code on the signup page to join your organisation and see assigned assessments.',
       },
       {
-        q: 'Can I sign in with Google or GitHub?',
+        q: 'Can I sign in with GitHub?',
         a: 'Yes, when enabled by your Muna deployment. Single sign-on uses OAuth with PKCE and requires a verified email from the provider. You can also sign up and log in with email and password.',
       },
     ],
