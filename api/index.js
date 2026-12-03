@@ -10,6 +10,7 @@ import { createMailerFromEnv } from '../server/lib/mailer.js'
 import { sweepOverdueAttempts } from '../server/lib/assessmentDelivery.js'
 import { oauthConfigFromEnv } from '../server/lib/oauth.js'
 import { createCloudQuestionGenerator } from '../server/lib/questionGenerator.js'
+import { createRecordingStoreFromEnv } from '../server/lib/recordingStore.js'
 
 const env = process.env
 const missing = ['SESSION_SECRET', 'SETUP_CODE', 'TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN'].filter((name) => !env[name])
@@ -18,6 +19,16 @@ function setupErrorHandler(req, res) {
   res.statusCode = 503
   res.setHeader('Content-Type', 'application/json')
   res.end(JSON.stringify({ error: `Muna's server is not configured yet (missing ${missing.join(', ')}).` }))
+}
+
+/** A half-finished recording setup should not take the whole site down: log it and leave recording off. */
+function recordingStoreOrNull() {
+  try {
+    return createRecordingStoreFromEnv(env)
+  } catch (error) {
+    console.error(`[recordings] ${error.message}`)
+    return null
+  }
 }
 
 function buildHandler() {
@@ -53,7 +64,8 @@ function buildHandler() {
     onResultEmail: mailer.enabled ? (payload) => mailer.sendResultEmail(payload) : undefined,
     oauth: oauthConfigFromEnv(),
     questionGenerator: createCloudQuestionGenerator({ env }),
-    recordingsPath: '/tmp/muna/recordings',
+    // Vercel has no permanent disk: recordings need object storage (RECORDINGS_S3_*), otherwise recording is off.
+    recordingStore: recordingStoreOrNull(),
   })
 
   let lastSweep = 0

@@ -27,8 +27,10 @@ function applyProctoringSettings(db, assessmentId, body) {
   }
 }
 
+const RECORDING_OFF_MESSAGE = 'Camera recording is not set up on this server, so recordings could not be saved. Untick "Record the camera" or ask your administrator to set up recording storage (RECORDINGS_S3_* settings).'
+
 /** Register organisation-scoped assessment authoring, SEB, and publishing routes. */
-export function registerAssessmentRoutes(router, db, { onResultEmail } = {}) {
+export function registerAssessmentRoutes(router, db, { onResultEmail, recordingEnabled = true } = {}) {
   router.get('/assessments', (req, res) => {
     const { page, limit, offset } = pagination(req)
     const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : ''
@@ -45,7 +47,7 @@ export function registerAssessmentRoutes(router, db, { onResultEmail } = {}) {
   })
 
   router.post('/assessments', verifyCsrf, (req, res) => {
-    const validationError = validateAssessment(req.body)
+    const validationError = validateAssessment(req.body) || (req.body.recordCamera && !recordingEnabled ? RECORDING_OFF_MESSAGE : null)
     if (validationError) {
       res.status(400).json({ error: validationError })
       return
@@ -330,7 +332,7 @@ export function registerAssessmentRoutes(router, db, { onResultEmail } = {}) {
       res.status(409).json({ error: 'Only draft assessments can be edited.' })
       return
     }
-    const validationError = validateAssessment(req.body)
+    const validationError = validateAssessment(req.body) || (req.body.recordCamera && !recordingEnabled ? RECORDING_OFF_MESSAGE : null)
     if (validationError) {
       res.status(400).json({ error: validationError })
       return

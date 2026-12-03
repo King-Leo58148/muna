@@ -132,8 +132,9 @@ The buttons appear only when these are set: `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_
 | Database | **Turso** (SQLite in the cloud), database `muna` | each request syncs the latest writes |
 | AI | Groq / Gemini / … (section 4) | free daily limits |
 | Email | Gmail SMTP with an App Password (~500/day) or Brevo free (300/day) | optional |
+| Camera recordings | **Cloudflare R2** (10 GB free), via `RECORDINGS_S3_*` | optional; see systems-config.md |
 
-Limits on Vercel: camera *recordings* are not kept (no permanent disk); face-presence checks still run.
+Vercel has no permanent disk, so camera recordings need R2 (or other S3-compatible storage). Without it, the "Record the camera" option is refused when saving an assessment; face-presence checks still run.
 
 ### Deploying or updating
 

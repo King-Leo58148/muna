@@ -196,10 +196,10 @@ export function createOllamaQuestionGenerator({ env = process.env, fetchImpl = g
  * Each provider's model can be changed with <PROVIDER>_MODEL, e.g. GROQ_MODEL.
  */
 export const CLOUD_PROVIDERS = {
-  groq: { keyVar: 'GROQ_API_KEY', modelVar: 'GROQ_MODEL', label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile' },
-  cerebras: { keyVar: 'CEREBRAS_API_KEY', modelVar: 'CEREBRAS_MODEL', label: 'Cerebras', baseUrl: 'https://api.cerebras.ai/v1', model: 'gpt-oss-120b' },
-  gemini: { keyVar: 'GEMINI_API_KEY', modelVar: 'GEMINI_MODEL', label: 'Google Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash' },
-  openrouter: { keyVar: 'OPENROUTER_API_KEY', modelVar: 'OPENROUTER_MODEL', label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', model: 'meta-llama/llama-3.3-70b-instruct:free' },
+  groq: { keyVar: 'GROQ_API_KEY', modelVar: 'GROQ_MODEL', label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', model: 'openai/gpt-oss-120b', fallbackModels: ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b'] },
+  cerebras: { keyVar: 'CEREBRAS_API_KEY', modelVar: 'CEREBRAS_MODEL', label: 'Cerebras', baseUrl: 'https://api.cerebras.ai/v1', model: 'gpt-oss-120b', fallbackModels: ['llama3.1-8b'] },
+  gemini: { keyVar: 'GEMINI_API_KEY', modelVar: 'GEMINI_MODEL', label: 'Google Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash', fallbackModels: ['gemini-2.5-flash-lite'] },
+  openrouter: { keyVar: 'OPENROUTER_API_KEY', modelVar: 'OPENROUTER_MODEL', label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', model: 'openai/gpt-oss-120b:free', fallbackModels: ['meta-llama/llama-3.3-70b-instruct:free'] },
   mistral: { keyVar: 'MISTRAL_API_KEY', modelVar: 'MISTRAL_MODEL', label: 'Mistral', baseUrl: 'https://api.mistral.ai/v1', model: 'mistral-small-latest' },
   github: { keyVar: 'GITHUB_MODELS_TOKEN', modelVar: 'GITHUB_MODELS_MODEL', label: 'GitHub Models', baseUrl: 'https://models.github.ai/inference', model: 'openai/gpt-4.1-mini' },
 }
@@ -213,14 +213,27 @@ export function cloudProvidersFromEnv(env) {
   for (const provider of Object.values(CLOUD_PROVIDERS)) {
     if (!env[provider.keyVar]) continue
     // AI_MODEL (older setting) still overrides the model of the first provider.
-    const model = env[provider.modelVar] || (providers.length === 0 && env.AI_MODEL) || provider.model
-    providers.push({ ...provider, apiKey: env[provider.keyVar], model })
+    const chosen = env[provider.modelVar] || (providers.length === 0 && env.AI_MODEL) || provider.model
+    // Providers retire models often; backup models are tried automatically when the chosen one is gone.
+    const models = [...new Set([chosen, provider.model, ...(provider.fallbackModels || [])])]
+    for (const model of models) providers.push({ ...provider, apiKey: env[provider.keyVar], model })
   }
   return providers
 }
 
 /** Vercel stops the function at 30 s, so all attempts together must finish well before that. */
 const DEFAULT_CLOUD_DEADLINE_MS = 27_000
+
+const isReasoningModel = (model) => /gpt-oss/i.test(model)
+
+/** True when the provider says the model is retired or unknown (Groq: 400 model_decommissioned, 404 model_not_found). */
+function isModelUnavailable(status, payload) {
+  if (status === 404) return true
+  if (status !== 400) return false
+  const error = payload?.error || {}
+  const text = `${error.code || ''} ${error.type || ''} ${error.message || ''}`
+  return /model_(?:not_found|decommissioned)|decommissioned|(?:model|`[^`]*`)\s+(?:does not exist|not found|is not (?:supported|available))|unknown model|invalid model/i.test(text)
+}
 
 /** One request to one provider. Throws a GeneratorError; `retryable` says whether the next provider should be tried. */
 async function callProvider(config, { request, count, fetchImpl, timeoutMs }) {
@@ -233,8 +246,10 @@ async function callProvider(config, { request, count, fetchImpl, timeoutMs }) {
       body: JSON.stringify({
         model: config.model,
         temperature: 0.4,
-        max_tokens: Math.min(8000, 400 + count * 350),
+        // Reasoning models (gpt-oss) spend part of max_tokens thinking, so they get extra room and low effort.
+        max_tokens: Math.min(8000, 400 + count * 350) + (isReasoningModel(config.model) ? 1500 : 0),
         response_format: { type: 'json_object' },
+        ...(isReasoningModel(config.model) ? { reasoning_effort: 'low' } : {}),
         messages: [
           { role: 'system', content: SYSTEM_PROMPT },
           { role: 'user', content: request },
@@ -250,8 +265,11 @@ async function callProvider(config, { request, count, fetchImpl, timeoutMs }) {
   if (response.status === 401 || response.status === 403) {
     throw fail(`${config.label} rejected the API key. Check it in the server settings.`, 503)
   }
-  if (response.status === 404) {
-    throw fail(`${config.label} does not offer the model "${config.model}". Set ${config.modelVar || 'AI_MODEL'} to one it lists.`, 503)
+  if (isModelUnavailable(response.status, payload)) {
+    throw Object.assign(
+      fail(`${config.label} does not offer the model "${config.model}". Set ${config.modelVar || 'AI_MODEL'} to one it lists.`, 503),
+      { modelUnavailable: true },
+    )
   }
   if (response.status === 429) throw fail(`The free ${config.label} limit was reached. Wait a minute and try again.`, 429)
   if (!response.ok) throw fail('The AI generator could not create questions right now. Please try again.', 502)
@@ -289,7 +307,11 @@ export function createCloudQuestionGenerator({ env = process.env, fetchImpl = gl
 
     const stopAt = now() + deadlineMs
     const errors = []
+    // A provider's backup models are only worth trying when its model was retired; any other failure
+    // (limit, outage, bad key) moves straight on to the next provider.
+    const skipped = new Set()
     for (const config of providers) {
+      if (skipped.has(config.baseUrl)) continue
       const timeoutMs = stopAt - now()
       if (timeoutMs < 1_000) break
       try {
@@ -297,12 +319,15 @@ export function createCloudQuestionGenerator({ env = process.env, fetchImpl = gl
       } catch (error) {
         errors.push(error)
         if (!error.retryable) break
+        if (!error.modelUnavailable) skipped.add(config.baseUrl)
       }
     }
-    // Every provider failed: a rate limit is the most useful thing to tell the mentor, otherwise the first problem.
+    // Every attempt failed. A retired model that a backup replaced is not the real problem, so report what
+    // stopped the backups: a rate limit if any, otherwise the first other error.
     const limited = errors.find((error) => error.statusCode === 429)
-    if (limited && providers.length > 1) throw new GeneratorError('All free AI services are busy right now. Wait a minute and try again.', 429)
-    const first = errors[0] || new GeneratorError('The AI took too long. Ask for fewer questions at a time.', 504)
+    if (limited && errors.length > 1) throw new GeneratorError('All free AI services are busy right now. Wait a minute and try again.', 429)
+    const first = errors.find((error) => !error.modelUnavailable) || errors[0]
+      || new GeneratorError('The AI took too long. Ask for fewer questions at a time.', 504)
     throw new GeneratorError(first.message, first.statusCode)
   }
 }

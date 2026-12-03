@@ -10,6 +10,7 @@ import { createMailerFromEnv } from './lib/mailer.js'
 import { sweepOverdueAttempts } from './lib/assessmentDelivery.js'
 import { oauthConfigFromEnv } from './lib/oauth.js'
 import { createQuestionGenerator } from './lib/questionGenerator.js'
+import { createRecordingStoreFromEnv } from './lib/recordingStore.js'
 
 const serverDirectory = path.dirname(fileURLToPath(import.meta.url))
 const projectDirectory = path.resolve(serverDirectory, '..')
@@ -60,7 +61,8 @@ const recordingsPath = path.resolve(
   projectDirectory,
   process.env.RECORDINGS_PATH || (databasePath === ':memory:' ? './data/recordings' : path.join(path.dirname(databasePath), 'recordings')),
 )
-mkdirSync(recordingsPath, { recursive: true })
+// RECORDINGS_S3_* stores recordings in object storage; otherwise they go to this folder.
+const recordingStore = createRecordingStoreFromEnv(process.env, { diskPath: recordingsPath })
 
 const mailer = createMailerFromEnv()
 const app = createApp({
@@ -75,7 +77,7 @@ const app = createApp({
   onResultEmail: mailer.enabled ? (payload) => mailer.sendResultEmail(payload) : undefined,
   oauth: oauthConfigFromEnv(),
   questionGenerator: createQuestionGenerator(),
-  recordingsPath,
+  recordingStore,
 })
 
 const server = app.listen(port, host, () => {

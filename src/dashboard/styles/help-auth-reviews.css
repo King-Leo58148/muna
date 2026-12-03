@@ -369,3 +369,19 @@
   border-radius: var(--radius-sm);
   background: #000;
 }
+
+.recording-load {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.recording-download {
+  margin-top: 6px;
+}
+
+.recording-error {
+  color: var(--danger, #b42318);
+  font-size: 12px;
+}

@@ -9,7 +9,7 @@ This guide covers everything required to configure, deploy, and operate Muna rel
 Muna runs as a single Node.js + Express process (`server/index.js`) serving both the `/api/*` backend and the compiled Vite frontend (`dist/`):
 
 - **Database**: SQLite (`better-sqlite3`, WAL mode) storing workspaces, users, questions, assessments, attempts, security events, audit logs, and sessions (`muna.sid`).
-- **Camera recordings**: Stored on disk as chunked WebM segments inside `RECORDINGS_PATH` (up to 600 MB per attempt).
+- **Camera recordings**: Chunked WebM segments (up to 600 MB per attempt), kept in S3-compatible object storage when `RECORDINGS_S3_*` is set, otherwise on disk inside `RECORDINGS_PATH`.
 - **Face-presence proctoring**: Self-hosted MediaPipe WASM runtime copied into `public/mediapipe/wasm` during `npm run build` (`scripts/copy-mediapipe.js`). Runs in the learner's browser with zero external API calls.
 - **Background sweep**: Every 30 seconds, `sweepOverdueAttempts` finalizes timed-out attempts from the latest autosaved draft.
 
@@ -31,20 +31,38 @@ Muna runs as a single Node.js + Express process (`server/index.js`) serving both
 3. Redeploy, open `/api/health`, then `/#/dashboard` to create the first admin.
 4. OAuth callbacks: `https://<project>.vercel.app/api/auth/oauth/<google|github>/callback`.
 
-Limits on Vercel: camera recordings are not kept (no persistent disk; face-presence checks still run).
+### Camera recordings on Vercel (Cloudflare R2, free)
+
+Vercel has no permanent disk, so camera recordings are kept in object storage. Until it is set up, mentors cannot tick "Record the camera" (face-presence checks still work).
+
+1. Create a free Cloudflare account, open **R2 Object Storage**, and create a bucket, e.g. `muna-recordings` (10 GB free, no download fees). The bucket stays **private**; only Muna reads it.
+2. In R2, choose **Manage API tokens → Create API token** with **Object Read & Write** on that bucket. Copy the Access Key ID, Secret Access Key, and the S3 endpoint (`https://<account-id>.r2.cloudflarestorage.com`).
+3. In Vercel → Settings → Environment Variables, add:
+
+| Variable | Value |
+| :--- | :--- |
+| `RECORDINGS_S3_ENDPOINT` | `https://<account-id>.r2.cloudflarestorage.com` |
+| `RECORDINGS_S3_BUCKET` | `muna-recordings` |
+| `RECORDINGS_S3_ACCESS_KEY_ID` | the token's Access Key ID |
+| `RECORDINGS_S3_SECRET_ACCESS_KEY` | the token's Secret Access Key |
+| `RECORDINGS_S3_REGION` | optional; `auto` for R2 (the default), the bucket's region elsewhere |
+
+4. Redeploy. Recordings now upload in 10-second pieces during the exam; mentors open an answer review or a flag and press **Load video**, then can play or **Download video** (`.webm`).
+
+Any S3-compatible storage works the same way (Supabase Storage, Backblaze B2, MinIO, Amazon S3). A self-hosted server uses these settings too when set; otherwise it keeps recordings on disk in `RECORDINGS_PATH`.
 
 AI question generation on Vercel uses free hosted AI instead of Ollama. Add **one or more** of these (no card needed). With several keys, Muna tries them in this order and automatically moves on when one hits its free limit or is down:
 
 | Variable | Get a free key at | Default model | Notes |
 | :--- | :--- | :--- | :--- |
-| `GROQ_API_KEY` | console.groq.com/keys | `llama-3.3-70b-versatile` | Recommended: fast, ~1,000 requests/day |
-| `CEREBRAS_API_KEY` | cloud.cerebras.ai | `gpt-oss-120b` | Very fast, large daily token allowance |
-| `GEMINI_API_KEY` | aistudio.google.com/apikey | `gemini-2.5-flash` | Google account |
-| `OPENROUTER_API_KEY` | openrouter.ai/keys | `meta-llama/llama-3.3-70b-instruct:free` | Free `:free` models, ~50 requests/day |
+| `GROQ_API_KEY` | console.groq.com/keys | `openai/gpt-oss-120b` (backups: `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`) | Recommended: fast, generous free tier |
+| `CEREBRAS_API_KEY` | cloud.cerebras.ai | `gpt-oss-120b` (backup: `llama3.1-8b`) | Very fast, large daily token allowance |
+| `GEMINI_API_KEY` | aistudio.google.com/apikey | `gemini-2.5-flash` (backup: `gemini-2.5-flash-lite`) | Google account |
+| `OPENROUTER_API_KEY` | openrouter.ai/keys | `openai/gpt-oss-120b:free` (backup: `meta-llama/llama-3.3-70b-instruct:free`) | Free `:free` models, ~50 requests/day |
 | `MISTRAL_API_KEY` | console.mistral.ai/api-keys | `mistral-small-latest` | Free "Experiment" plan (phone check) |
 | `GITHUB_MODELS_TOKEN` | github.com/settings/personal-access-tokens (fine-grained, **Models: read**) | `openai/gpt-4.1-mini` | Same family as Copilot, lower daily limits |
 
-Change a provider's model with `<NAME>_MODEL` (`GROQ_MODEL`, `CEREBRAS_MODEL`, `GEMINI_MODEL`, `OPENROUTER_MODEL`, `MISTRAL_MODEL`, `GITHUB_MODELS_MODEL`). Free limits change often; check each provider's site.
+Change a provider's model with `<NAME>_MODEL` (`GROQ_MODEL`, `CEREBRAS_MODEL`, `GEMINI_MODEL`, `OPENROUTER_MODEL`, `MISTRAL_MODEL`, `GITHUB_MODELS_MODEL`). Providers retire models often: if the chosen model is gone, Muna automatically tries the provider's backup models, then the next provider. Free limits change often; check each provider's site.
 
 `AI_MODEL` overrides the model; `AI_API_KEY` + `AI_BASE_URL` work with any other OpenAI-compatible service.
 
@@ -64,6 +82,7 @@ Run `npm run setup` locally to generate a `.env` with strong random values, or s
 | `TRUST_PROXY_HOPS` | Behind proxy | Set to `1` when behind Nginx, Caddy, Cloudflare, Render, Railway, or Fly.io so HTTPS redirects, `Secure` cookies, and rate limiting see the real client IP. |
 | `DATABASE_PATH` | Production | Path on a **persistent volume**, e.g. `/var/data/muna/muna.sqlite` (must not be `:memory:` in production). |
 | `RECORDINGS_PATH` | Optional | Defaults to `<dirname(DATABASE_PATH)>/recordings`. Put on the same persistent volume if camera recording is used. |
+| `RECORDINGS_S3_ENDPOINT`, `RECORDINGS_S3_BUCKET`, `RECORDINGS_S3_ACCESS_KEY_ID`, `RECORDINGS_S3_SECRET_ACCESS_KEY` (+ optional `RECORDINGS_S3_REGION`) | Optional (required for recordings on Vercel) | Keep camera recordings in S3-compatible storage such as Cloudflare R2 instead of on disk. Set all four or none. |
 
 ---
 

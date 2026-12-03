@@ -22,6 +22,7 @@ import { registerAssessmentRoutes } from './routes/assessments.js'
 import { registerReviewRoutes } from './routes/reviews.js'
 import { registerReportRoutes } from './routes/reports.js'
 import { registerLearnerRecordingRoutes, registerRecordingReviewRoutes } from './routes/recordings.js'
+import { createDiskRecordingStore } from './lib/recordingStore.js'
 
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000
 
@@ -41,8 +42,11 @@ export function createApp({
   onResultEmail,
   oauth = { providers: {} },
   questionGenerator = null,
+  recordingStore = null,
   recordingsPath = null,
 }) {
+  // `recordingsPath` (a disk folder) is kept for callers that predate pluggable recording storage.
+  recordingStore ||= recordingsPath ? createDiskRecordingStore(recordingsPath) : null
   const app = express()
   const router = express.Router()
   ensureWorkspaceBootstrap(db, { orgName, orgSlug })
@@ -139,7 +143,7 @@ export function createApp({
   })
   registerPublicInvitationRoutes(router, { db, inviteLimiter, production, onScreenVerification, onVerificationEmail })
   registerLearnerRoutes(router, { db, checkLearnerAccess: auth.checkLearnerAccess })
-  registerLearnerRecordingRoutes(router, { db, checkLearnerAccess: auth.checkLearnerAccess, recordingsPath })
+  registerLearnerRecordingRoutes(router, { db, checkLearnerAccess: auth.checkLearnerAccess, recordingStore })
   registerOrganisationRoutes(router, { db, requireVerifiedEmail: auth.requireVerifiedEmail })
   registerOrgScopedAdminRoutes(router, { auth, handlers: memberInviteHandlers })
 
@@ -147,10 +151,10 @@ export function createApp({
 
   registerQuestionRoutes(router, db, { questionGenerator })
   registerMenteeRoutes(router, db)
-  registerAssessmentRoutes(router, db, { onResultEmail })
+  registerAssessmentRoutes(router, db, { onResultEmail, recordingEnabled: Boolean(recordingStore) })
   registerReviewRoutes(router, db)
   registerReportRoutes(router, db)
-  registerRecordingReviewRoutes(router, { db, recordingsPath })
+  registerRecordingReviewRoutes(router, { db, recordingStore })
   registerActiveWorkspaceMemberRoutes(router, { requireOrgAdmin: auth.requireOrgAdmin, handlers: memberInviteHandlers })
 
   app.use('/api', router)

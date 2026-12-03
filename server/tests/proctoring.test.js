@@ -286,3 +286,34 @@ test('the hosted AI generator fails over to the next free provider', async () =>
   })
   await assert.rejects(allBusy({ topic: 't', count: 1, types: ['mcq'], difficulty: 'easy' }), /All free AI services are busy/)
 })
+
+test('a retired model falls back to the provider backup models and keeps reasoning output in budget', async () => {
+  const { createCloudQuestionGenerator, cloudProvidersFromEnv } = await import('../lib/questionGenerator.js')
+  const groq = cloudProvidersFromEnv({ GROQ_API_KEY: 'k', GROQ_MODEL: 'llama-3.3-70b-versatile' }).map((p) => p.model)
+  assert.deepEqual(groq, ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'])
+
+  const bodies = []
+  const generate = createCloudQuestionGenerator({
+    env: { GROQ_API_KEY: 'k', GROQ_MODEL: 'llama-3.3-70b-versatile' },
+    fetchImpl: async (_url, options) => {
+      const body = JSON.parse(options.body)
+      bodies.push(body)
+      if (body.model === 'llama-3.3-70b-versatile') {
+        return new Response(JSON.stringify({ error: { message: 'The model `llama-3.3-70b-versatile` has been decommissioned.', code: 'model_decommissioned' } }), { status: 400 })
+      }
+      return new Response(JSON.stringify({ choices: [{ message: { content: '{"questions":[{"type":"mcq","prompt":"Q"}]}' } }] }))
+    },
+  })
+  const result = await generate({ topic: 'x', count: 1, types: ['mcq'], difficulty: 'Easy' })
+  assert.equal(result.questions.length, 1)
+  assert.equal(bodies[1].model, 'openai/gpt-oss-120b')
+  assert.equal(bodies[1].reasoning_effort, 'low')
+  assert.ok(bodies[1].max_tokens > bodies[0].max_tokens, 'reasoning models get room to think')
+
+  // A bad request that is not about the model is not mistaken for a retired model.
+  const badRequest = createCloudQuestionGenerator({
+    env: { GROQ_API_KEY: 'k' },
+    fetchImpl: async () => new Response(JSON.stringify({ error: { message: 'Failed to generate JSON for this model.', code: 'json_validate_failed' } }), { status: 400 }),
+  })
+  await assert.rejects(badRequest({ topic: 'x', count: 1, types: ['mcq'], difficulty: 'Easy' }), /could not create questions/)
+})
