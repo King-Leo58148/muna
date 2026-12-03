@@ -21,6 +21,19 @@ function ProviderIcon({ id }) {
   return null
 }
 
+async function loadProviders(attempts = 2) {
+  for (let i = 0; i < attempts; i += 1) {
+    try {
+      const response = await fetch('/api/auth/oauth/providers', { credentials: 'same-origin' })
+      if (response.ok) {
+        const payload = await response.json()
+        return new Set((payload.providers || []).map((provider) => provider.id))
+      }
+    } catch { /* retry */ }
+  }
+  return null // unreachable
+}
+
 const PROVIDERS = [
   { id: 'google', label: 'Google' },
   { id: 'github', label: 'GitHub' },
@@ -36,22 +49,23 @@ export default function SsoButtons({ returnTo = '', divider = 'or' }) {
 
   useEffect(() => {
     let active = true
-    fetch('/api/auth/oauth/providers', { credentials: 'same-origin' })
-      .then((response) => (response.ok ? response.json() : Promise.reject(new Error('unavailable'))))
-      .then((payload) => {
-        if (active) setEnabled(new Set((payload.providers || []).map((provider) => provider.id)))
-      })
-      .catch(() => {
-        if (active) setEnabled(null)
-      })
+    loadProviders().then((set) => { if (active) setEnabled(set) })
     return () => { active = false }
   }, [])
 
   const query = returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : ''
-  function handleClick(event, provider) {
+  async function handleClick(event, provider) {
     if (enabled?.has(provider.id)) return
     event.preventDefault()
-    setMessage(enabled
+    const href = event.currentTarget.href
+    // The first check can fail while the server wakes up, so ask again before giving up.
+    const current = enabled || await loadProviders()
+    if (current) setEnabled(current)
+    if (current?.has(provider.id)) {
+      window.location.assign(href)
+      return
+    }
+    setMessage(current
       ? `${provider.label} sign-in hasn't been switched on for this site yet. Use your email and password for now.`
       : 'Google and GitHub sign-in need Muna\'s server, which is not reachable from this site right now. Please try again later.')
   }
