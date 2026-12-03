@@ -27,6 +27,14 @@ const LOCKDOWN_MODES = ['strict_web', 'seb']
 const OFFLINE = { response: { ok: false, status: 0 }, payload: { offline: true, error: 'You are offline. Your answers are saved on this device and will sync when you reconnect.' } }
 
 /** Send a CSRF-protected learner write, refreshing the token once if rotated and retrying brief network blips. Never throws. */
+async function signOutLearner() {
+  try {
+    await learnerWrite('/api/auth/logout', { body: {} })
+  } catch { /* the session may already be gone */ }
+  clearCsrfTokenCache()
+  window.location.assign('/login')
+}
+
 async function learnerWrite(path, { method = 'POST', body, rawBody, contentType = 'application/json', keepalive = false, retryOnNetwork = false } = {}) {
   const maxNetworkTries = retryOnNetwork ? 2 : 1
   for (let netTry = 0; netTry < maxNetworkTries; netTry += 1) {
@@ -696,7 +704,12 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
   return (
     <main className="admin-auth-screen learner-screen">
       <section className="admin-auth-card learner-card learner-card-wide">
-        <Brand />
+        <div className="learner-card-header">
+          <Brand />
+          {!activeAttempt && (
+            <button type="button" className="button button-secondary button-sm" onClick={signOutLearner}>Sign out</button>
+          )}
+        </div>
         <p className="eyebrow">MENTEE ASSESSMENT</p>
         <h1>{canAttempt ? 'Your assessments' : 'Assessment preview'}</h1>
         {canAttempt && menteeId && !showMenteeForm && !activeAttempt && (

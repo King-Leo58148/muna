@@ -57,7 +57,7 @@ export default function HelpCenterModal({ onClose, onNavigate, onOpenTour }) {
         </div>
         <div className="help-center-note">
           <Icon name="alert" size={16} />
-          <span>Questions and assessments are saved in SQLite. Mentee attempts can be opened at <code>#/learner/&lt;mentee-id&gt;</code>.</span>
+          <span>Questions, assessments, and mentee attempts are saved automatically as you work.</span>
           {onOpenTour && (
             <button type="button" className="text-button" style={{ marginLeft: 'auto', flexShrink: 0 }} onClick={onOpenTour}>
               Start workspace tour

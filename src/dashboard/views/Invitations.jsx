@@ -102,13 +102,13 @@ export default function Invitations({ dashboard }) {
                 <label className="form-label">People who can join<input type="number" min="1" max="100" value={maxUses} onChange={(event) => setMaxUses(event.target.value)} /></label>
               )}
             </div>
-            <div className="invite-note"><Icon name="shield" size={15} /><span>Tokens are stored hashed on the server and validated on acceptance; email invites are single-use.</span></div>
+            <div className="invite-note"><Icon name="shield" size={15} /><span>Codes are kept secure and checked when someone joins. Email invites work only once.</span></div>
             <button type="submit" className="button button-primary" disabled={submitting}><Icon name="plus" size={16} /> {submitting ? 'Creating…' : 'Create invitation'}</button>
             {created && (
               <div className="invite-result" role="status">
                 <div>
                   <p>Code: <strong className="invite-code">{created.token}</strong></p>
-                  <small>Save or share this now — tokens are stored hashed and won&apos;t be shown again.</small>
+                  <small>Copy or share this now. For security, it won&apos;t be shown again.</small>
                   {created.emailSent === true && <small className="invite-email-ok">✓ Invitation email sent to {created.email}.</small>}
                   {created.emailSent === false && <small className="invite-email-failed">The email could not be sent. Copy the link below and send it yourself.</small>}
                 </div>

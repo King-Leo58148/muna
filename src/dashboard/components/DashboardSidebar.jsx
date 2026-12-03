@@ -45,12 +45,13 @@ export default function DashboardSidebar({
         <div className="workspace-switcher">
           <select
             aria-label="Active organisation"
+            title={activeOrganisation ? `${activeOrganisation.name} (${activeOrganisation.role})` : undefined}
             value={activeOrganisation?.id || ''}
             onChange={(event) => onSelectOrganisation?.(event.target.value)}
           >
             {staffOrganisations.map((org) => (
               <option key={org.id} value={org.id}>
-                {org.name} ({org.role})
+                {staffOrganisations.length > 1 ? `${org.name} · ${org.role}` : org.name}
               </option>
             ))}
           </select>

@@ -257,7 +257,7 @@ export default function Assessments({ dashboard }) {
         <PaginationBar pagination={pagination?.assessments} onPageChange={(page) => goToPage('assessments', page)} />
       </section>
 
-      <p className="assessment-data-note">Assessment rules, autosave drafts, and attempts are saved in SQLite. Mentee attempts can be opened at <code>#/learner/&lt;mentee-id&gt;</code>.</p>
+      <p className="assessment-data-note">Assessment rules, drafts, and mentee attempts are saved automatically.</p>
 
       {modalOpen && (
         <AssessmentModal

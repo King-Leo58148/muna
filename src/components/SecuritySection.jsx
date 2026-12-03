@@ -5,7 +5,7 @@ export default function SecuritySection() {
     <section id="security" className="security-section">
       <div className="content-wrap">
         <div className="section-header">
-          <div className="section-badge">PRD Section 8 Standard</div>
+          <div className="section-badge">Exam security</div>
           <h2 className="section-title">Layered, Honest Exam Security</h2>
           <p className="section-desc">
             We never market deceptive "cheat-proof" illusions. Muna uses explicit server-side policies 
