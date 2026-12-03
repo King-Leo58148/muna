@@ -250,7 +250,7 @@ export function createMemberInvitationHandlers(db, { onInvitationEmail } = {}) {
     })
   }
 
-  function createInvitation(req, res) {
+  async function createInvitation(req, res) {
     const orgId = req.org.id
     const validationError = validateInvitationCreate(req.body)
     if (validationError) {
@@ -276,15 +276,22 @@ export function createMemberInvitationHandlers(db, { onInvitationEmail } = {}) {
 
     const row = db.prepare('SELECT * FROM invitations WHERE id = ?').get(id)
     const acceptPath = `/invite/${token}`
+    // Wait for the email: serverless hosts (Vercel) pause the function as soon as the response is sent.
+    let emailSent = null
     if (type === 'email' && onInvitationEmail) {
-      Promise.resolve(onInvitationEmail({
-        email,
-        token,
-        acceptPath,
-        role,
-        organisationName: req.org.name,
-        inviterName: req.session?.user?.name,
-      })).catch(() => {})
+      try {
+        const outcome = await onInvitationEmail({
+          email,
+          token,
+          acceptPath,
+          role,
+          organisationName: req.org.name,
+          inviterName: req.session?.user?.name,
+        })
+        emailSent = Boolean(outcome?.delivered)
+      } catch {
+        emailSent = false
+      }
     }
     res.status(201).json({
       invitation: {
@@ -292,6 +299,7 @@ export function createMemberInvitationHandlers(db, { onInvitationEmail } = {}) {
         token,
         acceptPath,
       },
+      emailSent,
     })
   }
 

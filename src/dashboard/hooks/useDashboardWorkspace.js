@@ -233,7 +233,7 @@ export function useDashboardWorkspace(orgSlug = '') {
   const createInvitation = ({ type, email, role, days, maxUses }) => withAuth(async () => {
     const response = await apiRequest('/invitations', { method: 'POST', body: { type, email, role, days, maxUses }, csrfToken })
     setInvitations((current) => [response.invitation, ...current])
-    return response.invitation
+    return { ...response.invitation, emailSent: response.emailSent ?? null }
   })
 
   const revokeInvitation = (invitationId) => withAuth(async () => {

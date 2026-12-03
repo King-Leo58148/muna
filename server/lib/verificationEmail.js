@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer'
+import { verificationEmail } from './emailTemplates.js'
 
 export function createVerificationEmailSender({ appOrigin, smtpUrl, from }) {
   const origin = URL.parse(appOrigin)
@@ -25,14 +26,13 @@ export function createVerificationEmailSender({ appOrigin, smtpUrl, from }) {
     socketTimeout: 10000,
   })
 
-  return async ({ email, token }) => {
+  return async ({ email, name, token }) => {
     const link = new URL('/verify-email', origin)
     link.hash = new URLSearchParams({ token }).toString()
     await transport.sendMail({
       from,
       to: email,
-      subject: 'Verify your Muna email address',
-      text: `Open this link and select Verify email:\n\n${link}\n\nThe link expires in 24 hours.`,
+      ...verificationEmail({ appBaseUrl: origin.origin, name, link: link.toString() }),
     })
   }
 }

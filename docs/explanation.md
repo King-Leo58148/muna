@@ -27,7 +27,7 @@ to their name in the mentor's dashboard.
 1. Open `https://muna-pi.vercel.app/#/dashboard`. The first time, create the admin account with the **setup code**
    (kept in `.vercel/muna-secrets.env`, which is never committed).
 2. **Question Bank**: add questions by hand, import them, or use **Generate questions** (AI, see section 4).
-3. **Invitations**: choose **Reusable code**, role **Mentee**, set **People who can join** to the class size,
+3. **Invitations**: choose **Reusable code**, role **Mentee**, set **People who can join** to the class size (up to 100 per code; make a second code for bigger classes),
    then share the **link** with students. (An *Email invite* is single-use and for one person only.)
 4. **Assessments → New**:
    - pick questions;
@@ -178,7 +178,7 @@ OAuth keys are added in Vercel → Project → Settings → Environment Variable
 
 | Problem | Fix |
 | :--- | :--- |
-| "This invitation has reached its maximum number of uses" | Create a new Reusable code with a higher "People who can join". |
+| "This invitation has reached its maximum number of uses" | Create another Reusable code (each allows up to 100 people). |
 | A student cannot see the exam | Check it is **Published**, "All mentees" is ticked (or they are selected), and the start time has passed. |
 | "Sign in to see your assessments" | The student must log in, and verify their email. |
 | AI says it is not set up | Add `GROQ_API_KEY` and redeploy. |

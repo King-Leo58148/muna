@@ -165,3 +165,6 @@
 .mentee-actions {
   display: flex;
 }
+
+.invite-email-ok { display: block; margin-top: 6px; color: var(--support); font-weight: 600; }
+.invite-email-failed { display: block; margin-top: 6px; color: var(--danger); font-weight: 600; }

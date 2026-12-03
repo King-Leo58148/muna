@@ -39,6 +39,7 @@ export default function LearnerBriefing({
           : ''
   return (
     <div className="learner-briefing">
+      <h2 className="learner-exam-title">{selected.title}</h2>
       {selected.description && <p className="assessment-description">{selected.description}</p>}
       <dl className="briefing-grid">
         <div><dt>Questions</dt><dd>{selected.questionCount ?? selected.questions.length}</dd></div>
@@ -56,7 +57,7 @@ export default function LearnerBriefing({
           {selected.availabilityState === 'closed' && `Closed ${formatDateTime(selected.availableUntil)}`}
           {selected.availabilityState === 'open' && (selected.availableUntil ? `Open until ${formatDateTime(selected.availableUntil)}` : 'Open')}
         </dd></div>
-        <div><dt>Feedback</dt><dd>{FEEDBACK_POLICY_COPY[selected.feedbackPolicy] || FEEDBACK_POLICY_COPY.immediate}</dd></div>
+        <div><dt>Feedback</dt><dd>{(selected.resultsVisible && selected.feedbackPolicy !== 'immediate') ? 'Results released. Your score is shown below.' : (FEEDBACK_POLICY_COPY[selected.feedbackPolicy] || FEEDBACK_POLICY_COPY.immediate)}</dd></div>
         <div><dt>Security mode</dt><dd>
           {selected.securityMode === 'seb'
             ? 'Safe Exam Browser (SEB required)'

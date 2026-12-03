@@ -401,3 +401,11 @@
   color: var(--accent);
   user-select: all;
 }
+
+.learner-exam-title {
+  margin: 8px 0 4px;
+  font-size: 1.35rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}

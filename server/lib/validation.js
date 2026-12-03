@@ -186,8 +186,8 @@ export function validateInvitationCreate(input) {
     if (!isValidEmail(email)) return 'A valid recipient email address is required.'
   } else {
     const maxUses = Number(input.maxUses ?? 10)
-    if (!Number.isInteger(maxUses) || maxUses < 1 || maxUses > 1000) {
-      return 'Maximum uses must be a whole number between 1 and 1000.'
+    if (!Number.isInteger(maxUses) || maxUses < 1 || maxUses > 100) {
+      return 'Maximum uses must be a whole number between 1 and 100. Create another code for more people.'
     }
   }
   return null

@@ -1,6 +1,6 @@
 .modal-backdrop {
   position: fixed;
-  z-index: 10;
+  z-index: 60; /* above the sticky topbar (20) */
   inset: 0;
   display: grid;
   overflow-y: auto;
@@ -177,6 +177,7 @@
     display: flex;
     gap: 3px;
     overflow-x: auto;
+    scrollbar-width: none; /* swipe to scroll; no white scrollbar strip */
   }
 
   .nav-item {
@@ -291,3 +292,5 @@
     padding: 17px;
   }
 }
+
+.main-nav::-webkit-scrollbar { display: none; }

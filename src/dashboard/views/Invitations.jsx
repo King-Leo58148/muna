@@ -17,7 +17,7 @@ export default function Invitations({ dashboard }) {
   const [email, setEmail] = useState('')
   const [role, setRole] = useState('Mentee')
   const [days, setDays] = useState('7')
-  const [maxUses, setMaxUses] = useState('200')
+  const [maxUses, setMaxUses] = useState('100')
   const [created, setCreated] = useState(null)
   const [copyMessage, setCopyMessage] = useState('')
   const [error, setError] = useState('')
@@ -99,7 +99,7 @@ export default function Invitations({ dashboard }) {
             <div className="form-row">
               <label className="form-label">Expires in<select value={days} onChange={(event) => setDays(event.target.value)}><option value="3">3 days</option><option value="7">7 days</option><option value="14">14 days</option><option value="30">30 days</option></select></label>
               {inviteType === 'code' && (
-                <label className="form-label">People who can join<input type="number" min="1" max="1000" value={maxUses} onChange={(event) => setMaxUses(event.target.value)} /></label>
+                <label className="form-label">People who can join<input type="number" min="1" max="100" value={maxUses} onChange={(event) => setMaxUses(event.target.value)} /></label>
               )}
             </div>
             <div className="invite-note"><Icon name="shield" size={15} /><span>Tokens are stored hashed on the server and validated on acceptance; email invites are single-use.</span></div>
@@ -109,6 +109,8 @@ export default function Invitations({ dashboard }) {
                 <div>
                   <p>Code: <strong className="invite-code">{created.token}</strong></p>
                   <small>Save or share this now — tokens are stored hashed and won&apos;t be shown again.</small>
+                  {created.emailSent === true && <small className="invite-email-ok">✓ Invitation email sent to {created.email}.</small>}
+                  {created.emailSent === false && <small className="invite-email-failed">The email could not be sent. Copy the link below and send it yourself.</small>}
                 </div>
                 <div className="row-actions">
                   <button type="button" className="button button-secondary" onClick={() => handleCopy(created.token, 'Invitation code')}><Icon name="copy" size={15} /> Copy code</button>

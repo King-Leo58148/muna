@@ -31,3 +31,13 @@ test('an "all mentees" assessment reaches mentees who join after it was created'
     .get(created.body.assessment.id, mentee.body.mentee.id)
   assert.equal(row?.ok, 1)
 })
+
+test('reusable invite codes accept up to 100 uses and refuse more with a clear message', async () => {
+  const { agent } = createTestContext()
+  const client = agent()
+  const csrf = (await bootstrapAdmin(client)).body.csrfToken
+  const ok = await client.post('/api/invitations').set('X-CSRF-Token', csrf).send({ type: 'code', role: 'Mentee', days: 7, maxUses: 100 })
+  assert.equal(ok.status, 201, JSON.stringify(ok.body))
+  const tooMany = await client.post('/api/invitations').set('X-CSRF-Token', csrf).send({ type: 'code', role: 'Mentee', days: 7, maxUses: 101 })
+  assert.equal(tooMany.status, 400)
+})
