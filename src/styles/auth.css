@@ -386,3 +386,25 @@
 .auth-inline-link:hover {
   text-decoration: underline;
 }
+
+.auth-page.auth-page-single {
+  grid-template-columns: 1fr;
+}
+
+.auth-forgot-link {
+  justify-self: end;
+  margin-top: -6px;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.auth-notice a {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.auth-page-single .auth-mobile-brand {
+  display: inline-flex;
+  margin-bottom: 28px;
+}

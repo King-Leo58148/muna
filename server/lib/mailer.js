@@ -1,6 +1,6 @@
 import process from 'node:process'
 import nodemailer from 'nodemailer'
-import { invitationEmail, resultEmail, scheduleEmail, verificationEmail } from './emailTemplates.js'
+import { invitationEmail, passwordResetEmail, resultEmail, scheduleEmail, verificationEmail } from './emailTemplates.js'
 
 function normalizeBaseUrl(url) {
   return String(url || '').trim().replace(/\/+$/, '')
@@ -90,6 +90,10 @@ export function createMailer({
     async sendVerificationEmail({ email, name, token }) {
       const link = buildVerificationLink(appBaseUrl, token)
       return deliver({ to: email, link, ...verificationEmail({ appBaseUrl, name, link }) })
+    },
+    async sendPasswordResetEmail({ email, name, token }) {
+      const link = `${normalizeBaseUrl(appBaseUrl)}/reset-password#token=${encodeURIComponent(token)}`
+      return deliver({ to: email, link, ...passwordResetEmail({ appBaseUrl, name, link }) })
     },
     async sendInvitationEmail({ email, token, acceptPath, role, organisationName, inviterName }) {
       const link = buildInvitationLink(appBaseUrl, acceptPath, token)

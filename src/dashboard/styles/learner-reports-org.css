@@ -18,7 +18,7 @@
 }
 
 .briefing-grid dt {
-  font-size: 9px;
+  font-size: 13.5px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.4px;
@@ -27,7 +27,7 @@
 
 .briefing-grid dd {
   margin: 3px 0 0;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   color: #36374b;
 }
@@ -40,7 +40,7 @@
   border-radius: 9px;
   background: #f3fbf7;
   color: #2c6e4e;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .runner-status-bar {
@@ -53,7 +53,7 @@
   border: 1px solid #e4e2fb;
   border-radius: 9px;
   background: #f8f7ff;
-  font-size: 11px;
+  font-size: 13px;
   color: #4a4c60;
 }
 
@@ -61,7 +61,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 10px;
+  font-size: 12.5px;
   color: #65687c;
 }
 
@@ -77,7 +77,7 @@
   border-radius: 999px;
   background: #fff;
   color: #55576b;
-  font-size: 10px;
+  font-size: 12.5px;
   font-weight: 600;
   text-decoration: none;
 }
@@ -110,7 +110,7 @@
   border-radius: 9px;
   background: #fff9ee;
   color: #8b6527;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 @media (max-width: 560px) {
@@ -147,7 +147,7 @@
   padding: 9px 11px;
   border-radius: 8px;
   background: #f8f9fc;
-  font-size: 11px;
+  font-size: 13px;
   color: #55576b;
 }
 
@@ -158,7 +158,7 @@
   gap: 12px;
   padding: 12px 18px 14px;
   border-top: 1px solid #f0f1f6;
-  font-size: 11px;
+  font-size: 13px;
   color: #77798b;
 }
 
@@ -204,7 +204,7 @@
   background: #f8f9fc;
   color: #25243b;
   font: inherit;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
 }
 
@@ -243,7 +243,7 @@
   border: 1px solid #d9dce8;
   border-radius: 6px;
   font: inherit;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .runner-integrity-note {
@@ -253,7 +253,7 @@
   border-radius: 9px;
   background: #f6f4ff;
   color: #4a3bb0;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 /* Lockdown policies: prompts and options cannot be highlighted for copying; answer fields stay editable. */
@@ -285,7 +285,7 @@
 .learner-guide-kicker {
   display: block;
   color: #5543cc;
-  font-size: 10px;
+  font-size: 12.5px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -324,7 +324,7 @@
   border-radius: 6px;
   background: #f0edff;
   color: #5543cc;
-  font-size: 10px;
+  font-size: 12.5px;
   font-weight: 700;
 }
 
@@ -332,13 +332,13 @@
   display: block;
   margin-bottom: 2px;
   color: #2f3044;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .learner-guide-item p {
   margin: 0;
   color: #66697d;
-  font-size: 10px;
+  font-size: 12.5px;
   line-height: 1.5;
 }
 
@@ -353,7 +353,7 @@
   border-radius: 9px;
   background: #faf9fe;
   color: #616478;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .learner-empty-state {
@@ -374,7 +374,7 @@
 .learner-empty-state p {
   margin: 0;
   color: #676a7e;
-  font-size: 12px;
+  font-size: 13.5px;
 }
 
 @media (max-width: 640px) {

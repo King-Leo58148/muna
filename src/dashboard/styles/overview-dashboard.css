@@ -68,7 +68,7 @@
   flex-wrap: wrap;
   gap: 4px;
   margin-top: 7px;
-  font-size: 12px;
+  font-size: 13.5px;
 }
 
 .positive-change {
@@ -113,7 +113,7 @@
 .panel-heading p {
   margin: 5px 0 0;
   color: #999bab;
-  font-size: 10px;
+  font-size: 12.5px;
 }
 
 .select-button {
@@ -127,7 +127,7 @@
   background: #fff;
   color: #707386;
   font: inherit;
-  font-size: 10px;
+  font-size: 12.5px;
 }
 
 .chart {
@@ -143,7 +143,7 @@
   justify-content: space-between;
   padding: 0 0 22px;
   color: #b0b2bd;
-  font-size: 9px;
+  font-size: 13.5px;
   text-align: right;
 }
 
@@ -187,7 +187,7 @@
 .chart-day {
   margin-top: 8px;
   color: #999bab;
-  font-size: 9px;
+  font-size: 13.5px;
 }
 
 .attention-count {
@@ -198,7 +198,7 @@
   border-radius: 50%;
   background: #fff1e7;
   color: #c57943;
-  font-size: 10px;
+  font-size: 12.5px;
   font-weight: 700;
 }
 
@@ -246,13 +246,13 @@
 
 .attention-item strong {
   color: #45465a;
-  font-size: 10px;
+  font-size: 12.5px;
   font-weight: 600;
 }
 
 .attention-item small {
   color: #9b9eac;
-  font-size: 9px;
+  font-size: 13.5px;
 }
 
 .chevron {
@@ -265,7 +265,7 @@
   gap: 7px;
   margin-top: 12px;
   color: #9a8b76;
-  font-size: 9px;
+  font-size: 13.5px;
   line-height: 1.5;
 }
 
@@ -284,7 +284,7 @@
 .button-sm {
   min-height: 30px;
   padding: 5px 11px;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 /* Workspace Onboarding */
@@ -320,7 +320,7 @@
   background: rgba(201, 246, 168, 0.14);
   border: 1px solid rgba(201, 246, 168, 0.35);
   color: #c9f6a8;
-  font-size: 10px;
+  font-size: 12.5px;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -337,7 +337,7 @@
 .onboarding-hero-copy p {
   margin: 0;
   color: rgba(255, 255, 255, 0.78);
-  font-size: 12px;
+  font-size: 13.5px;
   line-height: 1.55;
 }
 
@@ -355,7 +355,7 @@
 .onboarding-progress-labels {
   display: flex;
   justify-content: space-between;
-  font-size: 11px;
+  font-size: 13px;
   color: rgba(255, 255, 255, 0.85);
 }
 
@@ -392,7 +392,7 @@
   background: #c9f6a8;
   color: #221a3d;
   font: inherit;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 700;
   cursor: pointer;
 }
@@ -409,7 +409,7 @@
   background: transparent;
   color: rgba(255, 255, 255, 0.86);
   font: inherit;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -457,7 +457,7 @@
   background: #f0edff;
   color: #5543cc;
   font-family: var(--font-mono, monospace);
-  font-size: 10px;
+  font-size: 12.5px;
   font-weight: 700;
 }
 
@@ -467,7 +467,7 @@
 }
 
 .onboarding-step-state {
-  font-size: 10px;
+  font-size: 12.5px;
   font-weight: 700;
   color: #8b8da0;
   text-transform: uppercase;
@@ -488,7 +488,7 @@
 .onboarding-step p {
   margin: 0;
   color: #676a7e;
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.5;
   flex: 1;
 }
@@ -512,7 +512,7 @@
   border-radius: 10px;
   background: #faf9fe;
   color: #4b4d62;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .onboarding-collapsed-actions {
@@ -545,7 +545,7 @@
 
 .tour-bullets li {
   color: #3d3f53;
-  font-size: 12px;
+  font-size: 13.5px;
   line-height: 1.55;
 }
 

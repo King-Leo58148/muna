@@ -28,7 +28,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  font-size: 11px;
+  font-size: 13px;
   color: #414257;
 }
 
@@ -48,7 +48,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 11px;
+  font-size: 13px;
   color: #4a4c60;
 }
 
@@ -72,28 +72,28 @@
   border-radius: 7px;
   background: #fff;
   font: inherit;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .builder-empty-hint,
 .question-tags {
   margin: 0;
   color: #888a9e;
-  font-size: 10px;
+  font-size: 12.5px;
 }
 
 .learner-question-meta {
   display: block;
   margin-top: 4px;
   color: #6b60d0;
-  font-size: 10px;
+  font-size: 12.5px;
   font-weight: 600;
 }
 
 .learner-question-instructions {
   margin: 0 0 8px;
   color: #6d7084;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .learner-text-input,
@@ -106,7 +106,7 @@
   border-radius: 8px;
   background: #fff;
   font: inherit;
-  font-size: 12px;
+  font-size: 13.5px;
   color: #2f3142;
 }
 
@@ -114,7 +114,7 @@
   display: block;
   margin-top: 4px;
   color: #888a9e;
-  font-size: 10px;
+  font-size: 12.5px;
   text-align: right;
 }
 
@@ -124,7 +124,7 @@
   padding: 10px 12px;
   border-radius: 8px;
   background: #f6f7fb;
-  font-size: 11px;
+  font-size: 13px;
   color: #52556a;
 }
 
@@ -141,7 +141,7 @@
 }
 
 .canvas-alt-label {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   color: #52556a;
 }
@@ -165,7 +165,7 @@
 .drawing-preview-alt {
   margin: 0;
   padding: 8px 12px;
-  font-size: 11px;
+  font-size: 13px;
   color: #52556a;
   background: #fafbfe;
   border-top: 1px solid #eceef4;
@@ -191,12 +191,12 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: 13.5px;
 }
 
 .review-item-points {
   margin-left: auto;
-  font-size: 10px;
+  font-size: 12.5px;
   font-weight: 700;
   color: #6b60d0;
 }
@@ -208,7 +208,7 @@
 }
 
 .review-item-summary {
-  font-size: 11px;
+  font-size: 13px;
   color: #4a4c60;
 }
 
@@ -279,14 +279,14 @@
 .ai-draft small,
 .ai-draft em {
   color: var(--ink-muted);
-  font-size: 12px;
+  font-size: 13.5px;
   font-style: normal;
 }
 
 .form-label .form-error {
   display: block;
   margin-top: 4px;
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 600;
   color: var(--danger);
 }

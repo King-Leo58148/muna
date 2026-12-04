@@ -22,13 +22,13 @@ export default function Overview({ dashboard }) {
           <button className="button button-primary" onClick={() => { navigate('Question bank'); openQuestionModal() }}><Icon name="plus" size={17} /> Create question</button>
         </div>
       </div>
-      <WorkspaceOnboarding dashboard={dashboard} />
       <div className="stat-grid">
         <StatCard label="Total students" value={summary.totalStudents.toLocaleString()} change="Current roster" icon="users" tone="blue" />
         <StatCard label="Questions in bank" value={summary.totalQuestions.toLocaleString()} change="Saved questions" icon="book" tone="purple" />
         <StatCard label="Awaiting review" value={pendingAnswers.toString()} change="Needs your attention" icon="clock" tone="amber" />
         <StatCard label="Integrity flags" value={unresolvedFlags.toString()} change="Require careful review" icon="shield" tone="rose" />
       </div>
+      <WorkspaceOnboarding dashboard={dashboard} />
       <div className="overview-grid">
         <section className="panel activity-panel">
           <div className="panel-heading"><div><h2>Assessment activity</h2><p>Submissions over the past week</p></div><span className="chart-range">Last 7 days</span></div>

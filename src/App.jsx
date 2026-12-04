@@ -17,6 +17,7 @@ const PrivacyPolicy = lazy(() => import('./pages/PrivacyPolicy.jsx'))
 const Signup = lazy(() => import('./pages/Signup.jsx'))
 const Login = lazy(() => import('./pages/Login.jsx'))
 const VerifyEmail = lazy(() => import('./pages/VerifyEmail.jsx'))
+const PasswordReset = lazy(() => import('./pages/PasswordReset.jsx'))
 const InviteAccept = lazy(() => import('./pages/InviteAccept.jsx'))
 
 // Minimal routing: /o/:slug (or #/dashboard) opens an organisation workspace,
@@ -79,6 +80,14 @@ export default function App() {
     return (
       <Suspense fallback={<LoadingScreen label="Loading account page" />}>
         <AuthPage />
+      </Suspense>
+    )
+  }
+
+  if (path === '/forgot-password' || path === '/reset-password') {
+    return (
+      <Suspense fallback={<LoadingScreen label="Loading account page" />}>
+        <PasswordReset mode={path === '/reset-password' ? 'reset' : 'request'} />
       </Suspense>
     )
   }

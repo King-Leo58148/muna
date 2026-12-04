@@ -23,7 +23,7 @@
 
 .assessment-stat span {
   color: #77798b;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .assessment-stat strong {
@@ -37,7 +37,7 @@
   border-radius: 9px;
   background: #f7f6ff;
   color: #66618e;
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.6;
 }
 
@@ -83,7 +83,7 @@
 .assessment-status {
   padding: 4px 8px;
   border-radius: 12px;
-  font-size: 9px;
+  font-size: 13.5px;
   font-weight: 650;
 }
 
@@ -106,7 +106,7 @@
   overflow: hidden;
   margin: 6px 0 0;
   color: #85879a;
-  font-size: 10px;
+  font-size: 12.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -115,7 +115,7 @@
   display: block;
   margin-top: 9px;
   color: #77798b;
-  font-size: 10px;
+  font-size: 12.5px;
 }
 
 .assessment-question-preview {
@@ -127,7 +127,7 @@
 .assessment-question-preview span {
   overflow: hidden;
   color: #9a9baa;
-  font-size: 9px;
+  font-size: 13.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -136,7 +136,7 @@
   display: block;
   margin-bottom: 8px;
   color: #a0a2b0;
-  font-size: 8px;
+  font-size: 13px;
   font-weight: 700;
   letter-spacing: .45px;
 }
@@ -158,7 +158,7 @@
   border-radius: 50%;
   background: #eeeaff;
   color: #665bb4;
-  font-size: 8px;
+  font-size: 13px;
   font-weight: 700;
 }
 
@@ -181,7 +181,7 @@
   display: block;
   margin-top: 5px;
   color: #77798b;
-  font-size: 9px;
+  font-size: 13.5px;
 }
 
 .assessment-attempts {
@@ -189,7 +189,7 @@
   align-items: baseline;
   gap: 5px;
   color: #77798b;
-  font-size: 10px;
+  font-size: 12.5px;
 }
 
 .assessment-attempts .assessment-column-label {
@@ -215,7 +215,7 @@
   min-height: 32px;
   justify-content: center;
   padding: 0 10px;
-  font-size: 10px;
+  font-size: 12.5px;
 }
 
 .assessment-empty {
@@ -240,13 +240,13 @@
 
 .assessment-empty strong {
   color: #414257;
-  font-size: 12px;
+  font-size: 13.5px;
 }
 
 .assessment-empty p,
 .assessment-data-note {
   color: #9294a3;
-  font-size: 10px;
+  font-size: 12.5px;
 }
 
 .assessment-empty p {
@@ -261,7 +261,7 @@
 .assessment-course {
   margin: 2px 0 6px;
   color: var(--accent);
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 700;
   letter-spacing: .04em;
   text-transform: uppercase;

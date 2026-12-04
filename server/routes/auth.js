@@ -18,6 +18,7 @@ export function registerAuthRoutes(router, {
   orgSlug,
   authLimiter,
   onVerificationEmail,
+  onPasswordResetEmail,
   oauth,
 }) {
   // Email-only verification applies in production unless the operator opted into on-screen links (no SMTP yet).
@@ -270,6 +271,77 @@ export function registerAuthRoutes(router, {
       return
     }
     res.json(strictEmail ? { ok: true } : { ok: true, verificationToken })
+  })
+
+  // Always answers the same way, so the form never reveals which emails have accounts.
+  router.post('/auth/forgot-password', authLimiter, verifyCsrf, async (req, res, next) => {
+    try {
+      const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : ''
+      if (!email || email.length > 254 || !email.includes('@')) {
+        res.status(400).json({ error: 'Enter the email address you use for Muna.', field: 'email' })
+        return
+      }
+      const user = db.prepare('SELECT id, email, name FROM users WHERE lower(email) = ?').get(email)
+      if (user && onPasswordResetEmail) {
+        const token = randomBytes(32).toString('base64url')
+        const now = new Date()
+        db.transaction(() => {
+          db.prepare('DELETE FROM password_reset_tokens WHERE user_id = ?').run(user.id)
+          db.prepare('INSERT INTO password_reset_tokens (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)')
+            .run(hashInvitationToken(token), user.id, new Date(now.getTime() + 60 * 60 * 1000).toISOString(), now.toISOString())
+        })()
+        await Promise.resolve(onPasswordResetEmail({ email: user.email, name: user.name, token })).catch(() => {})
+      }
+      res.json({ ok: true })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.post('/auth/reset-password', authLimiter, verifyCsrf, async (req, res, next) => {
+    try {
+      const token = typeof req.body?.token === 'string' ? req.body.token.trim() : ''
+      const password = typeof req.body?.password === 'string' ? req.body.password : ''
+      if (!token || token.length > 200) {
+        res.status(400).json({ error: 'This reset link is invalid. Request a new one.' })
+        return
+      }
+      if (password.length < 8) {
+        res.status(400).json({ error: 'Password must be at least 8 characters long.', field: 'password' })
+        return
+      }
+      if (Buffer.byteLength(password, 'utf8') > 72) {
+        res.status(400).json({ error: 'Password must be no more than 72 UTF-8 bytes.', field: 'password' })
+        return
+      }
+      const tokenHash = hashInvitationToken(token)
+      const row = db.prepare('SELECT * FROM password_reset_tokens WHERE token_hash = ?').get(tokenHash)
+      if (!row || Date.parse(row.expires_at) <= Date.now()) {
+        if (row) db.prepare('DELETE FROM password_reset_tokens WHERE token_hash = ?').run(tokenHash)
+        res.status(400).json({ error: 'This reset link is invalid or has expired. Request a new one.' })
+        return
+      }
+      const passwordHash = await bcrypt.hash(password, 10)
+      const now = new Date().toISOString()
+      const used = db.transaction(() => {
+        // Deleting first makes the link single-use even if two requests race.
+        if (!db.prepare('DELETE FROM password_reset_tokens WHERE token_hash = ?').run(tokenHash).changes) return false
+        db.prepare('DELETE FROM password_reset_tokens WHERE user_id = ?').run(row.user_id)
+        // Opening the emailed link proves the address, so it counts as verified.
+        db.prepare('UPDATE users SET password_hash = ?, email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?')
+          .run(passwordHash, now, row.user_id)
+        const user = db.prepare('SELECT email FROM users WHERE id = ?').get(row.user_id)
+        db.prepare('UPDATE admin_account SET password_hash = ? WHERE id = 1 AND lower(email) = lower(?)').run(passwordHash, user?.email || '')
+        return true
+      }).immediate()
+      if (!used) {
+        res.status(400).json({ error: 'This reset link has already been used. Request a new one.' })
+        return
+      }
+      res.json({ ok: true })
+    } catch (error) {
+      next(error)
+    }
   })
 
   router.post('/auth/login', authLimiter, verifyCsrf, async (req, res, next) => {

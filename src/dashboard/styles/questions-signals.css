@@ -25,13 +25,13 @@
 
 .upload-copy strong {
   color: #414257;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .upload-copy p {
   margin: 4px 0 0;
   color: #9698a8;
-  font-size: 10px;
+  font-size: 12.5px;
 }
 
 .visually-hidden {
@@ -46,7 +46,7 @@
 
 .inline-message {
   margin: 10px 0 0;
-  font-size: 10px;
+  font-size: 12.5px;
 }
 
 .success-message {
@@ -64,7 +64,7 @@
 .muted-count {
   margin-left: 5px;
   color: #a0a2b0;
-  font-size: 10px;
+  font-size: 12.5px;
   font-weight: 500;
 }
 
@@ -77,14 +77,14 @@
 
 .question-title strong {
   color: #45465a;
-  font-size: 10px;
+  font-size: 12.5px;
   font-weight: 600;
   line-height: 1.5;
 }
 
 .question-id {
   color: #a0a2b0;
-  font-size: 8px;
+  font-size: 13px;
 }
 
 .signal-copy {
@@ -96,13 +96,13 @@
 
 .signal-copy strong {
   color: #595a6d;
-  font-size: 10px;
+  font-size: 12.5px;
   font-weight: 550;
 }
 
 .signal-copy small {
   color: #a0a2b0;
-  font-size: 9px;
+  font-size: 13.5px;
 }
 
 .small-button {
@@ -111,7 +111,7 @@
   border-color: #eceef3;
   background: #fff;
   color: #6460b2;
-  font-size: 9px;
+  font-size: 13.5px;
 }
 
 .small-button:hover {
@@ -143,7 +143,7 @@
 .integrity-notice p {
   margin: 0;
   color: #937d5d;
-  font-size: 10px;
+  font-size: 12.5px;
   line-height: 1.5;
 }
 

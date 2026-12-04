@@ -73,6 +73,7 @@ const app = createApp({
   trustProxyHops,
   distPath,
   onVerificationEmail,
+  onPasswordResetEmail: (payload) => mailer.sendPasswordResetEmail(payload),
   onInvitationEmail: (payload) => mailer.sendInvitationEmail(payload),
   onResultEmail: mailer.enabled ? (payload) => mailer.sendResultEmail(payload) : undefined,
   onScheduleEmail: mailer.enabled ? (payload) => mailer.sendScheduleEmail(payload) : undefined,

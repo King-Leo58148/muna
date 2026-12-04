@@ -50,7 +50,7 @@
 .workspace-label {
   margin: 18px 10px 8px;
   color: #9a9daf;
-  font-size: 10px;
+  font-size: 12.5px;
   font-weight: 700;
   letter-spacing: 1px;
 }
@@ -93,7 +93,7 @@
   border-radius: 12px;
   background: #e8e6ff;
   color: var(--accent);
-  font-size: 10px;
+  font-size: 12.5px;
   font-weight: 700;
   text-align: center;
 }
@@ -125,13 +125,13 @@
 
 .help-card strong {
   color: #37374d;
-  font-size: 12px;
+  font-size: 13.5px;
 }
 
 .help-card p {
   margin: 6px 0 12px;
   color: #85889a;
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.5;
 }
 
@@ -142,7 +142,7 @@
   color: #6058cc;
   cursor: pointer;
   font: inherit;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 650;
 }
 
@@ -165,7 +165,7 @@
   flex: 0 0 auto;
   place-items: center;
   border-radius: 50%;
-  font-size: 10px;
+  font-size: 12.5px;
   font-weight: 700;
 }
 
@@ -184,12 +184,12 @@
 
 .profile-text strong {
   color: #38394d;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .profile-text small {
   color: #989aaa;
-  font-size: 10px;
+  font-size: 12.5px;
 }
 
 .profile-menu {
@@ -220,7 +220,7 @@
 
 .breadcrumb {
   color: #989bac;
-  font-size: 12px;
+  font-size: 13.5px;
 }
 
 .breadcrumb span {
@@ -260,7 +260,7 @@
   background: transparent;
   color: #34354b;
   font: inherit;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .search-box input::placeholder {
@@ -274,7 +274,7 @@
   border-radius: 4px;
   color: #9a9daf;
   font: inherit;
-  font-size: 9px;
+  font-size: 13.5px;
 }
 
 .icon-button {
@@ -328,7 +328,7 @@
 .eyebrow {
   margin: 0 0 7px;
   color: #9a9cad;
-  font-size: 9px;
+  font-size: 13.5px;
   font-weight: 700;
   letter-spacing: 1.1px;
 }
@@ -366,7 +366,7 @@
   border-radius: 7px;
   cursor: pointer;
   font: inherit;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 650;
   white-space: nowrap;
   transition: background 140ms ease, border-color 140ms ease;
@@ -402,5 +402,5 @@
   padding: 12px clamp(16px, 4vw, 30px);
   border-top: 1px solid var(--rule);
   color: var(--ink-muted);
-  font-size: 12px;
+  font-size: 13.5px;
 }

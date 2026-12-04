@@ -143,11 +143,11 @@ export default function Assessments({ dashboard }) {
   async function handleReleaseResults(assessment) {
     setViewError('')
     setViewNotice('')
-    if (!window.confirm(`Release results for "${assessment.title}"? Mentees will be able to see their marks.`)) return
+    if (!window.confirm(`Release results for "${assessment.title}"? Mentees will see their marks and each one gets an email with their score and a link to their report.`)) return
     try {
-      await releaseAssessmentResults(assessment.id)
-      if (window.confirm('Results released. Also email each mentee their marks now?')) await handleEmailResults(assessment)
-      else setViewNotice('Results released. Mentees can now see their marks.')
+      const email = await releaseAssessmentResults(assessment.id)
+      if (!email?.enabled) setViewNotice('Results released. Mentees can now see their marks. Email is not set up, so no emails were sent.')
+      else setViewNotice(`Results released and emailed to ${email.sent} mentee${email.sent === 1 ? '' : 's'}${email.failed ? ` (${email.failed} failed — use "Email results" to retry)` : ''}.`)
     } catch (error) {
       setViewError(error.message)
     }

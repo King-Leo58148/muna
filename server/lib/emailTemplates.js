@@ -100,6 +100,31 @@ export function verificationEmail({ appBaseUrl, name, link }) {
   }
 }
 
+export function passwordResetEmail({ appBaseUrl, name, link }) {
+  return {
+    subject: 'Reset your Muna password',
+    text: [
+      `Hi ${name || 'there'},`,
+      '',
+      'We received a request to reset your Muna password. Choose a new one here:',
+      link,
+      '',
+      'This link expires in 1 hour. If you did not ask for this, you can ignore this email; your password stays the same.',
+    ].join('\n'),
+    html: renderEmail({
+      appBaseUrl,
+      preheader: 'Choose a new password for your Muna account.',
+      heading: 'Reset your password',
+      blocks: [
+        `Hi ${escapeHtml(name || 'there')},`,
+        'We received a request to reset your Muna password. Click the button below to choose a new one.',
+      ],
+      button: { label: 'Choose a new password', href: link },
+      footnote: 'This link expires in 1 hour. If you did not ask for this, you can ignore this email; your password stays the same.',
+    }),
+  }
+}
+
 export function invitationEmail({ appBaseUrl, role, organisationName, inviterName, link }) {
   const org = organisationName || 'a Muna workspace'
   const inviter = inviterName ? `${inviterName} invited you` : 'You have been invited'

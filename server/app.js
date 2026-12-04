@@ -41,6 +41,7 @@ export function createApp({
   orgName = 'Muna Workspace',
   orgSlug = 'muna-workspace',
   onVerificationEmail,
+  onPasswordResetEmail,
   onInvitationEmail,
   onResultEmail,
   onScheduleEmail,
@@ -145,6 +146,7 @@ export function createApp({
     orgSlug,
     authLimiter,
     onVerificationEmail,
+    onPasswordResetEmail,
     oauth,
   })
   registerPublicInvitationRoutes(router, { db, inviteLimiter, production, onScreenVerification, onVerificationEmail })

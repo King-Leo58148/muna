@@ -226,6 +226,45 @@ export function registerAssessmentRoutes(router, db, { onResultEmail, onSchedule
     res.send(plist)
   })
 
+  /** Email each mentee who submitted their best score and a link to their full report. */
+  async function emailResults(assessment, orgId) {
+    // Best submitted attempt per mentee.
+    const rows = db.prepare(`
+      SELECT m.id AS menteeId, m.name, m.email, t.earned_points AS earned, t.max_points AS max, t.grading_status AS gradingStatus
+      FROM mentees m
+      JOIN assessment_attempts t ON t.mentee_id = m.id AND t.assessment_id = ? AND t.status != 'in_progress'
+      WHERE m.organisation_id = ?
+        AND t.id = (
+          SELECT id FROM assessment_attempts x
+          WHERE x.mentee_id = m.id AND x.assessment_id = t.assessment_id AND x.status != 'in_progress'
+          ORDER BY CASE WHEN x.max_points > 0 THEN x.earned_points * 1.0 / x.max_points ELSE 0 END DESC, x.submitted_at DESC
+          LIMIT 1
+        )
+    `).all(assessment.id, orgId)
+    const organisationName = db.prepare('SELECT name FROM organisations WHERE id = ?').get(orgId)?.name || ''
+    let sent = 0
+    let failed = 0
+    // Small batches keep a whole class inside the serverless time limit without flooding the SMTP server.
+    for (let i = 0; i < rows.length; i += 5) {
+      const outcomes = await Promise.all(rows.slice(i, i + 5).map((row) => onResultEmail({
+        email: row.email,
+        name: row.name,
+        menteeId: row.menteeId,
+        assessmentId: assessment.id,
+        assessmentTitle: assessment.title,
+        organisationName,
+        earned: Math.round(row.earned * 100) / 100,
+        max: Math.round(row.max * 100) / 100,
+        pending: row.gradingStatus !== 'Graded',
+      }).catch(() => ({ delivered: false }))))
+      for (const outcome of outcomes) {
+        if (outcome?.delivered) sent += 1
+        else failed += 1
+      }
+    }
+    return { sent, failed }
+  }
+
   /** Email every mentee who submitted their best score. Only allowed once results are visible to mentees. */
   router.post('/assessments/:id/email-results', verifyCsrf, async (req, res, next) => {
     try {
@@ -242,40 +281,7 @@ export function registerAssessmentRoutes(router, db, { onResultEmail, onSchedule
         res.status(409).json({ error: 'Release the results first; mentees cannot see them yet.' })
         return
       }
-      // Best submitted attempt per mentee.
-      const rows = db.prepare(`
-        SELECT m.id AS menteeId, m.name, m.email, t.earned_points AS earned, t.max_points AS max, t.grading_status AS gradingStatus
-        FROM mentees m
-        JOIN assessment_attempts t ON t.mentee_id = m.id AND t.assessment_id = ? AND t.status != 'in_progress'
-        WHERE m.organisation_id = ?
-          AND t.id = (
-            SELECT id FROM assessment_attempts x
-            WHERE x.mentee_id = m.id AND x.assessment_id = t.assessment_id AND x.status != 'in_progress'
-            ORDER BY CASE WHEN x.max_points > 0 THEN x.earned_points * 1.0 / x.max_points ELSE 0 END DESC, x.submitted_at DESC
-            LIMIT 1
-          )
-      `).all(assessment.id, req.org.id)
-      const organisationName = db.prepare('SELECT name FROM organisations WHERE id = ?').get(req.org.id)?.name || ''
-      let sent = 0
-      let failed = 0
-      // Small batches keep a whole class inside the serverless time limit without flooding the SMTP server.
-      for (let i = 0; i < rows.length; i += 5) {
-        const outcomes = await Promise.all(rows.slice(i, i + 5).map((row) => onResultEmail({
-          email: row.email,
-          name: row.name,
-          menteeId: row.menteeId,
-          assessmentId: assessment.id,
-          assessmentTitle: assessment.title,
-          organisationName,
-          earned: Math.round(row.earned * 100) / 100,
-          max: Math.round(row.max * 100) / 100,
-          pending: row.gradingStatus !== 'Graded',
-        }).catch(() => ({ delivered: false }))))
-        for (const outcome of outcomes) {
-          if (outcome?.delivered) sent += 1
-          else failed += 1
-        }
-      }
+      const { sent, failed } = await emailResults(assessment, req.org.id)
       logAudit(db, {
         organisationId: req.org.id,
         actor: req.session.user.name,
@@ -315,26 +321,43 @@ export function registerAssessmentRoutes(router, db, { onResultEmail, onSchedule
     }
   })
 
-  router.post('/assessments/:id/release-results', verifyCsrf, (req, res) => {
-    const existing = db.prepare('SELECT * FROM assessments WHERE id = ? AND organisation_id = ?').get(req.params.id, req.org.id)
-    if (!existing) {
-      res.status(404).json({ error: 'Assessment not found.' })
-      return
+  router.post('/assessments/:id/release-results', verifyCsrf, async (req, res, next) => {
+    try {
+      const existing = db.prepare('SELECT * FROM assessments WHERE id = ? AND organisation_id = ?').get(req.params.id, req.org.id)
+      if (!existing) {
+        res.status(404).json({ error: 'Assessment not found.' })
+        return
+      }
+      const updatedAt = new Date().toISOString()
+      db.transaction(() => {
+        db.prepare('UPDATE assessments SET results_released = 1, updated_at = ? WHERE id = ? AND organisation_id = ?').run(updatedAt, req.params.id, req.org.id)
+        logAudit(db, {
+          organisationId: req.org.id,
+          actor: req.session.user.name,
+          action: 'release_results',
+          entityType: 'assessment',
+          entityId: req.params.id,
+          detail: { title: existing.title },
+        })
+      })()
+      const row = db.prepare('SELECT * FROM assessments WHERE id = ?').get(req.params.id)
+      // Releasing marks also emails each mentee their score and a link to their report.
+      let email = { sent: 0, failed: 0, enabled: Boolean(onResultEmail) }
+      if (onResultEmail) {
+        email = { ...(await emailResults(row, req.org.id)), enabled: true }
+        logAudit(db, {
+          organisationId: req.org.id,
+          actor: req.session.user.name,
+          action: 'email_results',
+          entityType: 'assessment',
+          entityId: row.id,
+          detail: { title: row.title, sent: email.sent, failed: email.failed },
+        })
+      }
+      res.json({ assessment: assessmentFromRow(db, row), email })
+    } catch (error) {
+      next(error)
     }
-    const updatedAt = new Date().toISOString()
-    db.transaction(() => {
-      db.prepare('UPDATE assessments SET results_released = 1, updated_at = ? WHERE id = ? AND organisation_id = ?').run(updatedAt, req.params.id, req.org.id)
-      logAudit(db, {
-        organisationId: req.org.id,
-        actor: req.session.user.name,
-        action: 'release_results',
-        entityType: 'assessment',
-        entityId: req.params.id,
-        detail: { title: existing.title },
-      })
-    })()
-    const row = db.prepare('SELECT * FROM assessments WHERE id = ?').get(req.params.id)
-    res.json({ assessment: assessmentFromRow(db, row) })
   })
 
   router.post('/assessments/:id/extra-attempts', verifyCsrf, (req, res) => {

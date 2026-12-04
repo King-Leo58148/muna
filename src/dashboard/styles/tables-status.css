@@ -9,7 +9,7 @@
   color: #655bd4;
   cursor: pointer;
   font: inherit;
-  font-size: 10px;
+  font-size: 12.5px;
   font-weight: 600;
 }
 
@@ -32,7 +32,7 @@ th {
   padding: 13px 9px 10px;
   border-bottom: 1px solid #eff0f5;
   color: #a0a2b0;
-  font-size: 8px;
+  font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.55px;
   white-space: nowrap;
@@ -42,7 +42,7 @@ td {
   padding: 11px 9px;
   border-bottom: 1px solid #f1f2f6;
   color: #77798b;
-  font-size: 10px;
+  font-size: 12.5px;
   white-space: nowrap;
 }
 
@@ -61,7 +61,7 @@ tbody tr:last-child td {
   height: 29px;
   background: #f0effb;
   color: #6d64bb;
-  font-size: 9px;
+  font-size: 13.5px;
 }
 
 tbody tr:nth-child(3n + 2) .student-avatar {
@@ -81,13 +81,13 @@ tbody tr:nth-child(3n) .student-avatar {
 
 .student-cell strong {
   color: #45465a;
-  font-size: 10px;
+  font-size: 12.5px;
   font-weight: 600;
 }
 
 .student-cell small {
   color: #a0a2b0;
-  font-size: 9px;
+  font-size: 13.5px;
 }
 
 .score-cell {
@@ -101,7 +101,7 @@ tbody tr:nth-child(3n) .student-avatar {
   gap: 5px;
   padding: 4px 8px;
   border-radius: 20px;
-  font-size: 9px;
+  font-size: 13.5px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -142,7 +142,7 @@ tbody tr:nth-child(3n) .student-avatar {
   color: #655bd4;
   cursor: pointer;
   font: inherit;
-  font-size: 9px;
+  font-size: 13.5px;
   font-weight: 600;
 }
 
@@ -156,7 +156,7 @@ tbody tr:nth-child(3n) .student-avatar {
   border-radius: 7px;
   background: #fff9ee;
   color: #aa7a36;
-  font-size: 10px;
+  font-size: 12.5px;
   font-weight: 600;
 }
 
@@ -176,7 +176,7 @@ tbody tr:nth-child(3n) .student-avatar {
 .filter-select {
   min-width: 130px;
   font: inherit;
-  font-size: 10px;
+  font-size: 12.5px;
 }
 
 .question-panel {

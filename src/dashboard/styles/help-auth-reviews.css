@@ -57,19 +57,19 @@
 }
 
 .help-topic strong {
-  font-size: 12px;
+  font-size: 13.5px;
 }
 
 .help-topic small {
   color: #9193a4;
-  font-size: 10px;
+  font-size: 12.5px;
   line-height: 1.5;
 }
 
 .help-topic-arrow {
   flex: 0 0 auto;
   color: #6862b5;
-  font-size: 9px;
+  font-size: 13.5px;
 }
 
 .help-topic-arrow b {
@@ -81,7 +81,7 @@
   padding: 24px;
   color: #9193a4;
   text-align: center;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .help-center-note {
@@ -93,7 +93,7 @@
   border-radius: 8px;
   background: #f7f6ff;
   color: #7773a4;
-  font-size: 9px;
+  font-size: 13.5px;
   line-height: 1.5;
 }
 
@@ -115,7 +115,7 @@
 
 .learner-attempts {
   color: #77798b;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .learner-question {
@@ -129,7 +129,7 @@
 
 .learner-question legend {
   color: #343449;
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 650;
 }
 
@@ -137,7 +137,7 @@
   display: flex;
   gap: 8px;
   color: #66677a;
-  font-size: 12px;
+  font-size: 13.5px;
 }
 
 .api-error {
@@ -147,7 +147,7 @@
   margin: 0 30px;
   padding: 11px 14px;
   border-radius: 9px;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .demo-banner {
@@ -183,7 +183,7 @@
   color: #65677a;
   cursor: pointer;
   font: inherit;
-  font-size: 10px;
+  font-size: 12.5px;
   font-weight: 600;
 }
 
@@ -217,7 +217,7 @@
 .admin-auth-description,
 .admin-auth-footnote {
   color: #85869a;
-  font-size: 12px;
+  font-size: 13.5px;
   line-height: 1.6;
 }
 
@@ -275,7 +275,7 @@
 
 .inline-message {
   margin: 0;
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.5;
 }
 
@@ -299,7 +299,7 @@
   border: 1px solid #ececf2;
   border-radius: 9px;
   color: #66687b;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .review-record strong,
@@ -360,7 +360,7 @@
 .recording-player figcaption {
   margin-bottom: 4px;
   color: var(--ink-muted);
-  font-size: 12px;
+  font-size: 13.5px;
 }
 
 .recording-player video {
@@ -383,7 +383,7 @@
 
 .recording-error {
   color: var(--danger, #b42318);
-  font-size: 12px;
+  font-size: 13.5px;
 }
 
 .learner-card-header {

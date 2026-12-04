@@ -182,6 +182,7 @@ export function useDashboardWorkspace(orgSlug = '') {
   const releaseAssessmentResults = (assessmentId) => withAuth(async () => {
     const response = await apiRequest(`/assessments/${encodeURIComponent(assessmentId)}/release-results`, { method: 'POST', csrfToken })
     setAssessments((current) => current.map((assessment) => assessment.id === assessmentId ? response.assessment : assessment))
+    return response.email
   })
 
   const emailAssessmentResults = (assessmentId) => withAuth(async () => (

@@ -146,6 +146,7 @@ export default function Login() {
               error={fieldErrors.password}
               required
             />
+            <a className="auth-forgot-link" href="/forgot-password">Forgot password?</a>
             {notice && !Object.keys(fieldErrors).length && (
               <p className={`auth-notice${noticeIsError ? ' auth-notice-error' : ''}`} role={noticeIsError ? 'alert' : 'status'}>{notice}</p>
             )}

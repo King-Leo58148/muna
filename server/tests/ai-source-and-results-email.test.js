@@ -57,7 +57,11 @@ test('emailing marks needs email set up and visible results', async () => {
   const mentee = await c.post('/api/mentees').set('X-CSRF-Token', csrf).send({ name: 'Ada', email: 'ada@example.test' })
   ctx.db.prepare(`INSERT INTO assessment_attempts (id, assessment_id, mentee_id, answers_json, score, earned_points, max_points, status, submitted_at)
     VALUES ('AT-1', ?, ?, '{}', '1/1', 1, 1, 'submitted', ?)`).run(id, mentee.body.mentee.id, new Date().toISOString())
-  assert.equal((await c.post(`/api/assessments/${id}/release-results`).set('X-CSRF-Token', csrf)).status, 200)
+  const released = await c.post(`/api/assessments/${id}/release-results`).set('X-CSRF-Token', csrf)
+  assert.equal(released.status, 200)
+  assert.deepEqual(released.body.email, { sent: 1, failed: 0, enabled: true })
+  assert.equal(sent.length, 1)
+  sent.length = 0
   const res = await c.post(`/api/assessments/${id}/email-results`).set('X-CSRF-Token', csrf)
   assert.equal(res.status, 200, JSON.stringify(res.body))
   assert.deepEqual(res.body, { sent: 1, failed: 0 })
