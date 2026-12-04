@@ -324,3 +324,22 @@ test('an assessment holds up to 250 questions and the bank loads past the first 
   assert.doesNotMatch(String(validateAssessment({ ...base, questionIds: ids(250) }) || ''), /up to 250/)
   assert.match(String(validateAssessment({ ...base, questionIds: ids(251) })), /up to 250 questions/)
 })
+
+test('extra attempts can be granted to every assigned mentee at once', async () => {
+  const { db, agent } = createTestContext()
+  const client = agent()
+  const csrf = (await bootstrapAdmin(client)).body.csrfToken
+  const question = await client.post('/api/questions').set('X-CSRF-Token', csrf)
+    .send({ type: 'mcq', prompt: 'Pick A', options: ['A', 'B'], correctAnswer: 'A', points: 1 })
+  const menteeIds = db.prepare('SELECT id FROM mentees').all().map((m) => m.id)
+  const created = await client.post('/api/assessments').set('X-CSRF-Token', csrf)
+    .send({ title: 'Quiz', questionIds: [question.body.question.id], menteeIds, status: 'Draft' })
+  assert.equal(created.status, 201, JSON.stringify(created.body))
+  const id = created.body.assessment.id
+  const all = await client.post(`/api/assessments/${id}/extra-attempts`).set('X-CSRF-Token', csrf)
+    .send({ menteeId: '__all__', extraAttempts: 2, reason: 'Server outage during the quiz' })
+  assert.equal(all.status, 201, JSON.stringify(all.body))
+  assert.equal(all.body.granted, menteeIds.length)
+  assert.equal(db.prepare('SELECT count(*) AS n FROM extra_attempt_grants WHERE assessment_id = ? AND extra_attempts = 2').get(id).n, menteeIds.length)
+  assert.equal(db.prepare("SELECT count(*) AS n FROM audit_logs WHERE action = 'grant_extra_attempts'").get().n, 1, 'one audit entry for the whole class')
+})

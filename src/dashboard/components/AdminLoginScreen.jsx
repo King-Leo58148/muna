@@ -33,6 +33,7 @@ export default function AdminLoginScreen({
             <>
               <label className="form-label">Email address<input type="email" autoComplete="username" required value={email} onChange={(event) => onEmailChange(event.target.value)} placeholder="you@example.com" /></label>
               <label className="form-label">Password<input type="password" autoComplete="current-password" required value={password} onChange={(event) => onPasswordChange(event.target.value)} placeholder="Enter your password" /></label>
+              <a className="admin-auth-link admin-forgot-link" href="/forgot-password">Forgot password?</a>
             </>
           )}
           {error && <p className="inline-message error-message" role="alert">{error}</p>}

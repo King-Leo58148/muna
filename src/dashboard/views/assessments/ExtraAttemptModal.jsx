@@ -11,6 +11,7 @@ export default function ExtraAttemptModal({ assessment, mentees, form, setForm, 
           <p className="assessment-draft-note">Granting extra attempts for <strong>{assessment.title}</strong> is audit-logged with your name and reason.</p>
           <label className="form-label">Mentee
             <select value={form.menteeId} onChange={(event) => setForm({ ...form, menteeId: event.target.value })}>
+              {assessment.menteeIds.length > 1 && <option value="__all__">All assigned mentees ({assessment.menteeIds.length})</option>}
               {assessment.menteeIds.map((id) => {
                 const mentee = mentees.find((m) => m.id === id)
                 return <option key={id} value={id}>{mentee ? `${mentee.name} (${mentee.email})` : id}</option>
@@ -39,7 +40,7 @@ export default function ExtraAttemptModal({ assessment, mentees, form, setForm, 
           {error && <p className="inline-message error-message" role="alert">{error}</p>}
           <div className="modal-actions">
             <button type="button" className="button button-secondary" onClick={onClose}>Cancel</button>
-            <button type="submit" className="button button-primary" disabled={busy}>{busy ? 'Granting…' : 'Grant extra attempt'}</button>
+            <button type="submit" className="button button-primary" disabled={busy}>{busy ? 'Granting…' : form.menteeId === '__all__' ? `Grant to all ${assessment.menteeIds.length} mentees` : 'Grant extra attempt'}</button>
           </div>
         </form>
       </section>

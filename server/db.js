@@ -55,6 +55,7 @@ function enableNestedTransactions(db) {
  */
 export function createDatabase(filename, { seed = true, syncUrl, authToken } = {}) {
   const db = enableNestedTransactions(syncUrl ? new Database(filename, { syncUrl, authToken }) : new Database(filename))
+  db.isReplica = Boolean(syncUrl)
   if (syncUrl) db.sync()
   db.pragma('foreign_keys = ON')
   if (!syncUrl) {

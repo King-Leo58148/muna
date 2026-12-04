@@ -62,6 +62,9 @@ export async function sendScheduleEmails(db, assessment, organisationId, onSched
   return { sent, failed }
 }
 
+/** `menteeId` value that grants extra attempts to every assigned mentee. */
+export const ALL_MENTEES = '__all__'
+
 export function registerAssessmentRoutes(router, db, { onResultEmail, onScheduleEmail, recordingEnabled = true } = {}) {
   router.get('/assessments', (req, res) => {
     const { page, limit, offset } = pagination(req)
@@ -369,11 +372,12 @@ export function registerAssessmentRoutes(router, db, { onResultEmail, onSchedule
     const menteeId = typeof req.body?.menteeId === 'string' ? req.body.menteeId : ''
     const extraAttempts = Number(req.body?.extraAttempts ?? 1)
     const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : ''
-    const assignment = db.prepare(`
-      SELECT 1 FROM assessment_assignments WHERE assessment_id = ? AND mentee_id = ?
-    `).get(req.params.id, menteeId)
-    if (!assignment) {
-      res.status(400).json({ error: 'Select a mentee assigned to this assessment.' })
+    // ALL_MENTEES grants the same extra attempts to every mentee assigned to the assessment at once.
+    const menteeIds = menteeId === ALL_MENTEES
+      ? db.prepare('SELECT mentee_id FROM assessment_assignments WHERE assessment_id = ?').all(req.params.id).map((r) => r.mentee_id)
+      : db.prepare('SELECT mentee_id FROM assessment_assignments WHERE assessment_id = ? AND mentee_id = ?').all(req.params.id, menteeId).map((r) => r.mentee_id)
+    if (!menteeIds.length) {
+      res.status(400).json({ error: menteeId === ALL_MENTEES ? 'No mentees are assigned to this assessment yet.' : 'Select a mentee assigned to this assessment.' })
       return
     }
     if (!Number.isInteger(extraAttempts) || extraAttempts < 1 || extraAttempts > 3) {
@@ -384,28 +388,31 @@ export function registerAssessmentRoutes(router, db, { onResultEmail, onSchedule
       res.status(400).json({ error: 'Provide a reason (1 to 500 characters) for granting extra attempts.' })
       return
     }
-    const id = `EX-${randomUUID().slice(0, 8).toUpperCase()}`
     const createdAt = new Date().toISOString()
+    const ids = menteeIds.map(() => `EX-${randomUUID().slice(0, 8).toUpperCase()}`)
     db.transaction(() => {
-      db.prepare(`
+      const insert = db.prepare(`
         INSERT INTO extra_attempt_grants (id, assessment_id, mentee_id, extra_attempts, reason, granted_by, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?)
-      `).run(id, req.params.id, menteeId, extraAttempts, reason, req.session.user.name, createdAt)
+      `)
+      menteeIds.forEach((id, i) => insert.run(ids[i], req.params.id, id, extraAttempts, reason, req.session.user.name, createdAt))
       logAudit(db, {
         organisationId: req.org.id,
         actor: req.session.user.name,
         action: 'grant_extra_attempts',
         entityType: 'assessment',
         entityId: req.params.id,
-        detail: { menteeId, extraAttempts, reason },
+        detail: menteeId === ALL_MENTEES
+          ? { allMentees: true, mentees: menteeIds.length, extraAttempts, reason }
+          : { menteeId, extraAttempts, reason },
       })
     })()
     const grant = db.prepare(`
       SELECT id, mentee_id AS menteeId, extra_attempts AS extraAttempts, reason, granted_by AS grantedBy, created_at AS createdAt
       FROM extra_attempt_grants WHERE id = ?
-    `).get(id)
+    `).get(ids[0])
     const row = db.prepare('SELECT * FROM assessments WHERE id = ?').get(req.params.id)
-    res.status(201).json({ grant, assessment: assessmentFromRow(db, row) })
+    res.status(201).json({ grant, granted: menteeIds.length, assessment: assessmentFromRow(db, row) })
   })
 
   router.patch('/assessments/:id', verifyCsrf, (req, res) => {

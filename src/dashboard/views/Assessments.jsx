@@ -170,6 +170,8 @@ export default function Assessments({ dashboard }) {
         extraAttempts: Number(extraForm.extraAttempts),
         reason: extraForm.reason,
       })
+      const count = extraForm.menteeId === '__all__' ? extraModalAssessment.menteeIds.length : 1
+      setViewNotice(`Granted +${extraForm.extraAttempts} attempt${extraForm.extraAttempts === '1' ? '' : 's'} to ${count === 1 ? '1 mentee' : `all ${count} mentees`} on "${extraModalAssessment.title}".`)
       setExtraModalAssessment(null)
     } catch (error) {
       setExtraError(error.message)

@@ -16,7 +16,18 @@ export class SQLiteSessionStore extends session.Store {
 
   get(sid, callback) {
     try {
-      const row = this.getStatement.get(sid)
+      let row = this.getStatement.get(sid)
+      // On a Turso replica a sign-in handled by another instance may not have arrived yet: pull once and look again.
+      // Throttled, so made-up session cookies cannot force a blocking sync on every request.
+      if (!row && this.db.isReplica && Date.now() - (this.lastMissSync || 0) > 500) {
+        this.lastMissSync = Date.now()
+        try {
+          this.db.sync()
+          row = this.getStatement.get(sid)
+        } catch {
+          // Leave it as a miss; the client signs in again.
+        }
+      }
       if (!row || row.expires <= Date.now()) {
         if (row) this.deleteStatement.run(sid)
         callback(null, null)

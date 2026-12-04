@@ -1,7 +1,7 @@
 // Vercel serverless entry: runs the Muna API on Vercel with the database on Turso (free, no card).
 // Required Vercel environment variables: SESSION_SECRET, SETUP_CODE, TURSO_DATABASE_URL, TURSO_AUTH_TOKEN.
 // Optional: GROQ_API_KEY, CEREBRAS_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY, MISTRAL_API_KEY, GITHUB_MODELS_TOKEN (free AI questions, failover in that order), SMTP_URL + SMTP_FROM (real emails), GOOGLE_/GITHUB_CLIENT_ID + _SECRET (SSO), APP_ORIGIN.
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, rmSync } from 'node:fs'
 import process from 'node:process'
 import { createApp } from '../server/app.js'
 import { createDatabase } from '../server/db.js'
@@ -31,6 +31,28 @@ function recordingStoreOrNull() {
   }
 }
 
+const REPLICA_PATH = process.env.MUNA_REPLICA_PATH || '/tmp/muna/replica.db'
+
+function removeReplicaFiles() {
+  for (const suffix of ['', '-wal', '-shm', '-info', '-client_wal_index']) rmSync(REPLICA_PATH + suffix, { force: true })
+}
+
+/**
+ * Open the local Turso replica. The file in /tmp is only a cache of the Turso database: when Vercel stops an
+ * instance in the middle of a sync it can be left half-written ("db file exists but metadata file does not"),
+ * and every request on that instance would fail. So a replica that will not open is deleted and pulled fresh.
+ */
+function openReplica(env) {
+  const open = () => createDatabase(REPLICA_PATH, { seed: false, syncUrl: env.TURSO_DATABASE_URL, authToken: env.TURSO_AUTH_TOKEN })
+  try {
+    return open()
+  } catch (error) {
+    console.error('Turso replica unusable, rebuilding it:', error.message)
+    removeReplicaFiles()
+    return open()
+  }
+}
+
 function buildHandler() {
   if (missing.length) return setupErrorHandler
 
@@ -43,7 +65,7 @@ function buildHandler() {
   const local = env.TURSO_DATABASE_URL.startsWith('file:')
   const db = local
     ? createDatabase(env.TURSO_DATABASE_URL.slice(5), { seed: false })
-    : createDatabase('/tmp/muna/replica.db', { seed: false, syncUrl: env.TURSO_DATABASE_URL, authToken: env.TURSO_AUTH_TOKEN })
+    : openReplica(env)
   if (local) db.sync = () => {}
 
   const emailConfigured = Boolean(env.SMTP_URL && env.SMTP_FROM && env.APP_ORIGIN)
@@ -60,6 +82,7 @@ function buildHandler() {
     onVerificationEmail: emailConfigured
       ? createVerificationEmailSender({ appOrigin: env.APP_ORIGIN, smtpUrl: env.SMTP_URL, from: env.SMTP_FROM })
       : undefined,
+    onPasswordResetEmail: (payload) => mailer.sendPasswordResetEmail(payload),
     onInvitationEmail: (payload) => mailer.sendInvitationEmail(payload),
     onResultEmail: mailer.enabled ? (payload) => mailer.sendResultEmail(payload) : undefined,
     onScheduleEmail: mailer.enabled ? (payload) => mailer.sendScheduleEmail(payload) : undefined,
@@ -70,11 +93,25 @@ function buildHandler() {
   })
 
   let lastSweep = 0
+  let lastSyncAt = 0
   return (req, res) => {
-    try {
-      db.sync() // pull writes made by other Vercel instances (sessions, attempts, …)
-    } catch (error) {
-      console.error('Turso sync failed:', error.message)
+    // Pull other instances' writes (sessions, attempts, …). db.sync() blocks every request on this instance, so
+    // syncing on each request queued a busy quiz into 30 s timeouts; once a second keeps reads fresh enough, and a
+    // missing session triggers its own sync (see sqlite-session-store.js).
+    const now = Date.now()
+    if (now - lastSyncAt > 1_000) {
+      lastSyncAt = now
+      try {
+        db.sync()
+      } catch (error) {
+        console.error('Turso sync failed:', error.message)
+        // A replica broken mid-sync cannot recover by itself: drop it so the next request rebuilds it.
+        if (/InvalidLocalState|metadata file/i.test(error.message)) {
+          try { db.close() } catch { /* already unusable */ }
+          handler = null
+          removeReplicaFiles()
+        }
+      }
     }
     // Serverless has no background timer, so finalize overdue attempts at most every 30 s on traffic.
     if (Date.now() - lastSweep > 30_000) {

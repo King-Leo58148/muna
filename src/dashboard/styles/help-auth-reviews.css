@@ -393,3 +393,5 @@
   gap: 12px;
   margin-bottom: 18px;
 }
+
+.admin-forgot-link { justify-self: end; margin-top: -4px; font-size: 13px; font-weight: 650; }
