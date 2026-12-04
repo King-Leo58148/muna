@@ -14,6 +14,44 @@ export function formatPoints(value) {
   return Number.isInteger(num) ? String(num) : String(Math.round(num * 100) / 100)
 }
 
+const SI_PREFIX = { p: 1e-12, n: 1e-9, u: 1e-6, 'µ': 1e-6, 'μ': 1e-6, m: 1e-3, k: 1e3, K: 1e3, M: 1e6, G: 1e9 }
+const BASE_UNITS = new Set(['a', 'v', 'w', 'f', 'h', 'hz', 's', 'ω', 'ohm', 'ohms', 'db', 'j', 'c'])
+
+/**
+ * Read "2.2 kΩ", "0.002A", "10k" or "-3.5" as { value, unit } in base units; null when it is not a number.
+ * The unit is lower-cased without its SI prefix so "2 mA" and "0.002 A" compare equal.
+ */
+export function parseQuantity(text) {
+  const match = /^\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)\s*([a-zA-Zµμ\u03a9\u2126]*)\s*\.?\s*$/.exec(String(text).replace(/,/g, ''))
+  if (!match) return null
+  let value = Number(match[1])
+  let unit = match[2].replace(/\u2126/g, 'Ω')
+  if (!Number.isFinite(value)) return null
+  const prefix = unit[0]
+  const rest = unit.slice(1).toLowerCase()
+  if (prefix in SI_PREFIX && (rest === '' ? unit.length === 1 && prefix !== 'm' : BASE_UNITS.has(rest))) {
+    // "10k" (a lone prefix) is common for resistors; a lone "m" is metres, so it is not a prefix.
+    value *= SI_PREFIX[prefix]
+    unit = rest
+  } else {
+    unit = unit.toLowerCase()
+  }
+  if (unit === 'ohm' || unit === 'ohms') unit = 'ω'
+  return { value, unit }
+}
+
+/** Numeric answers match within 1% when units agree, or when the learner left the unit off. */
+export function numericAnswersMatch(expected, given) {
+  const a = parseQuantity(expected)
+  const b = parseQuantity(given)
+  if (!a || !b) return false
+  const close = (x, y) => Math.abs(x - y) <= Math.max(Math.abs(x) * 0.01, 1e-12)
+  if (b.unit) return (!a.unit || a.unit === b.unit) && close(a.value, b.value)
+  // No unit: accept the number as written ("2" for "2 mA") or in base units ("10000" for "10k").
+  const written = Number(String(expected).replace(/,/g, '').match(/^\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)/i)?.[1])
+  return close(a.value, b.value) || (Number.isFinite(written) && close(written, b.value))
+}
+
 function normalizeRubric(rubric) {
   if (rubric === undefined || rubric === null) return []
   if (!Array.isArray(rubric)) return null
@@ -287,6 +325,7 @@ export function gradeQuestionResponse(question, rawResponse) {
     const accepted = (question.acceptedAnswers || []).map((a) => a.toLowerCase())
     if (accepted.length > 0) {
       const isCorrect = accepted.includes(answer.toLowerCase())
+        || (question.acceptedAnswers || []).some((expected) => numericAnswersMatch(expected, answer))
       return {
         ...base,
         response: answer,

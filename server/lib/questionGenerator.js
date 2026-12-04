@@ -1,7 +1,28 @@
 import process from 'node:process'
 
 export const GENERATABLE_TYPES = ['mcq', 'multi_select', 'true_false', 'short_answer', 'theory']
+/** Questions per AI request; larger sets are generated as several requests of this size. */
 export const MAX_GENERATED_QUESTIONS = 20
+
+/** Prompt lines for attached diagrams; sent only when figures are attached, so ordinary requests stay short. */
+function figureLines(figures) {
+  if (!figures?.length) return []
+  return [
+    `Attached figures: ${figures.map((f) => `${f.id} (${f.label})`).join(', ')}.`,
+    'For each figure that is a diagram with readable values (circuit, graph, table, block diagram), write 1-3 questions',
+    'that set "figure" to its id and ask the learner to find a specific value from it (e.g. current, voltage, resistance,',
+    'power, gain, frequency). Work the answer out step by step before writing it. Use short_answer with acceptedAnswers',
+    'like ["2 mA","0.002 A"] (number then unit), or mcq with numeric options. Refer to it as "the diagram".',
+    'Never invent values not shown; skip logos, photos and unreadable figures. Fill the remaining count with other',
+    'question types from the text, with "figure": "".',
+  ]
+}
+
+/** Prompt lines listing questions earlier batches already wrote, so a new batch does not repeat them. */
+function avoidLines(avoid) {
+  if (!Array.isArray(avoid) || avoid.length === 0) return []
+  return ['Do NOT repeat or rephrase any of these existing questions:', ...avoid.map((prompt) => `- ${prompt}`)]
+}
 /** Longest uploaded-material excerpt sent to the AI; keeps requests inside free-tier limits and Vercel's 30 s. */
 export const MAX_SOURCE_CHARS = 12_000
 
@@ -53,6 +74,7 @@ const QUESTION_SCHEMA = {
             },
           },
           points: { type: 'number' },
+          figure: { type: 'string', description: 'Id of the attached figure this question is about, or empty.' },
           difficulty: { type: 'string', enum: ['Easy', 'Medium', 'Hard'] },
         },
       },
@@ -127,7 +149,7 @@ export function createOllamaQuestionGenerator({ env = process.env, fetchImpl = g
     return model
   }
 
-  return async function generateQuestions({ topic, count, types, difficulty, notes, source }) {
+  return async function generateQuestions({ topic, count, types, difficulty, notes, source, avoid }) {
     const model = await resolveModel()
     const request = [
       `Topic: ${topic}`,
@@ -136,6 +158,7 @@ export function createOllamaQuestionGenerator({ env = process.env, fetchImpl = g
       `Difficulty: ${difficulty}`,
       notes ? `Mentor notes: ${notes}` : '',
       ...sourceLines(source),
+      ...avoidLines(avoid),
     ].filter(Boolean).join('\n')
 
     let response
@@ -194,21 +217,24 @@ export function createOllamaQuestionGenerator({ env = process.env, fetchImpl = g
  * - Mistral: console.mistral.ai/api-keys (free "Experiment" plan)
  * - GitHub Models (same family as Copilot): github.com/settings/personal-access-tokens, "Models: read"
  * Each provider's model can be changed with <PROVIDER>_MODEL, e.g. GROQ_MODEL.
+ * Questions about slide diagrams need a model that reads images: `visionModel` (override with
+ * <PROVIDER>_VISION_MODEL). Cerebras has none, so diagram requests skip it.
  */
 export const CLOUD_PROVIDERS = {
-  groq: { keyVar: 'GROQ_API_KEY', modelVar: 'GROQ_MODEL', label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', model: 'openai/gpt-oss-120b', fallbackModels: ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b'] },
+  groq: { keyVar: 'GROQ_API_KEY', modelVar: 'GROQ_MODEL', label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', model: 'openai/gpt-oss-120b', fallbackModels: ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b'], visionModel: 'meta-llama/llama-4-scout-17b-16e-instruct' },
   cerebras: { keyVar: 'CEREBRAS_API_KEY', modelVar: 'CEREBRAS_MODEL', label: 'Cerebras', baseUrl: 'https://api.cerebras.ai/v1', model: 'gpt-oss-120b', fallbackModels: ['llama3.1-8b'] },
-  gemini: { keyVar: 'GEMINI_API_KEY', modelVar: 'GEMINI_MODEL', label: 'Google Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash', fallbackModels: ['gemini-2.5-flash-lite'] },
-  openrouter: { keyVar: 'OPENROUTER_API_KEY', modelVar: 'OPENROUTER_MODEL', label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', model: 'openai/gpt-oss-120b:free', fallbackModels: ['meta-llama/llama-3.3-70b-instruct:free'] },
-  mistral: { keyVar: 'MISTRAL_API_KEY', modelVar: 'MISTRAL_MODEL', label: 'Mistral', baseUrl: 'https://api.mistral.ai/v1', model: 'mistral-small-latest' },
-  github: { keyVar: 'GITHUB_MODELS_TOKEN', modelVar: 'GITHUB_MODELS_MODEL', label: 'GitHub Models', baseUrl: 'https://models.github.ai/inference', model: 'openai/gpt-4.1-mini' },
+  gemini: { keyVar: 'GEMINI_API_KEY', modelVar: 'GEMINI_MODEL', label: 'Google Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash', fallbackModels: ['gemini-2.5-flash-lite'], visionModel: 'gemini-2.5-flash' },
+  openrouter: { keyVar: 'OPENROUTER_API_KEY', modelVar: 'OPENROUTER_MODEL', label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', model: 'openai/gpt-oss-120b:free', fallbackModels: ['meta-llama/llama-3.3-70b-instruct:free'], visionModel: 'meta-llama/llama-4-maverick:free' },
+  mistral: { keyVar: 'MISTRAL_API_KEY', modelVar: 'MISTRAL_MODEL', label: 'Mistral', baseUrl: 'https://api.mistral.ai/v1', model: 'mistral-small-latest', visionModel: 'mistral-small-latest' },
+  github: { keyVar: 'GITHUB_MODELS_TOKEN', modelVar: 'GITHUB_MODELS_MODEL', label: 'GitHub Models', baseUrl: 'https://models.github.ai/inference', model: 'openai/gpt-4.1-mini', visionModel: 'openai/gpt-4.1-mini' },
 }
 
 /** Every configured provider, in failover order. AI_API_KEY + AI_BASE_URL adds any other OpenAI-compatible service first. */
 export function cloudProvidersFromEnv(env) {
   const providers = []
   if (env.AI_API_KEY && env.AI_BASE_URL) {
-    providers.push({ label: 'AI service', apiKey: env.AI_API_KEY, baseUrl: env.AI_BASE_URL, model: env.AI_MODEL || 'gpt-4o-mini' })
+    const model = env.AI_MODEL || 'gpt-4o-mini'
+    providers.push({ label: 'AI service', apiKey: env.AI_API_KEY, baseUrl: env.AI_BASE_URL, model, visionModel: env.AI_VISION_MODEL || model })
   }
   for (const provider of Object.values(CLOUD_PROVIDERS)) {
     if (!env[provider.keyVar]) continue
@@ -216,7 +242,8 @@ export function cloudProvidersFromEnv(env) {
     const chosen = env[provider.modelVar] || (providers.length === 0 && env.AI_MODEL) || provider.model
     // Providers retire models often; backup models are tried automatically when the chosen one is gone.
     const models = [...new Set([chosen, provider.model, ...(provider.fallbackModels || [])])]
-    for (const model of models) providers.push({ ...provider, apiKey: env[provider.keyVar], model })
+    const visionModel = env[provider.modelVar.replace('_MODEL', '_VISION_MODEL')] || provider.visionModel
+    for (const model of models) providers.push({ ...provider, apiKey: env[provider.keyVar], model, visionModel })
   }
   return providers
 }
@@ -236,7 +263,7 @@ function isModelUnavailable(status, payload) {
 }
 
 /** One request to one provider. Throws a GeneratorError; `retryable` says whether the next provider should be tried. */
-async function callProvider(config, { request, count, fetchImpl, timeoutMs }) {
+async function callProvider(config, { content, count, fetchImpl, timeoutMs }) {
   const fail = (message, statusCode, retryable = true) => Object.assign(new GeneratorError(message, statusCode), { retryable })
   let response
   try {
@@ -252,7 +279,7 @@ async function callProvider(config, { request, count, fetchImpl, timeoutMs }) {
         ...(isReasoningModel(config.model) ? { reasoning_effort: 'low' } : {}),
         messages: [
           { role: 'system', content: SYSTEM_PROMPT },
-          { role: 'user', content: request },
+          { role: 'user', content },
         ],
       }),
       signal: AbortSignal.timeout(timeoutMs),
@@ -293,7 +320,15 @@ export function createCloudQuestionGenerator({ env = process.env, fetchImpl = gl
   if (!providers.length) return null
   const deadlineMs = Number(env.AI_TIMEOUT_MS) > 0 ? Number(env.AI_TIMEOUT_MS) : DEFAULT_CLOUD_DEADLINE_MS
 
-  return async function generateQuestions({ topic, count, types, difficulty, notes, source }) {
+  return async function generateQuestions({ topic, count, types, difficulty, notes, source, avoid, figures = [] }) {
+    // Diagrams need a model that reads images; with none configured, write text-only questions instead.
+    const visionProviders = []
+    for (const config of providers) {
+      if (config.visionModel && !visionProviders.some((p) => p.baseUrl === config.baseUrl)) {
+        visionProviders.push({ ...config, model: config.visionModel })
+      }
+    }
+    const useFigures = figures.length > 0 && visionProviders.length > 0
     const request = [
       `Topic: ${topic}`,
       `Count: ${count}`,
@@ -301,21 +336,32 @@ export function createCloudQuestionGenerator({ env = process.env, fetchImpl = gl
       `Difficulty: ${difficulty}`,
       notes ? `Mentor notes: ${notes}` : '',
       ...sourceLines(source),
+      ...avoidLines(avoid),
+      ...(useFigures ? figureLines(figures) : []),
       '',
       `Reply with a single JSON object matching this JSON Schema:\n${JSON.stringify(QUESTION_SCHEMA)}`,
     ].join('\n')
+    // OpenAI-style multi-part message: the request text, then each figure preceded by its id.
+    const content = useFigures
+      ? [{ type: 'text', text: request }, ...figures.flatMap((f) => [
+        { type: 'text', text: `Figure ${f.id}:` },
+        { type: 'image_url', image_url: { url: f.dataUrl } },
+      ])]
+      : request
+    const candidates = useFigures ? visionProviders : providers
 
     const stopAt = now() + deadlineMs
     const errors = []
     // A provider's backup models are only worth trying when its model was retired; any other failure
     // (limit, outage, bad key) moves straight on to the next provider.
     const skipped = new Set()
-    for (const config of providers) {
+    for (const config of candidates) {
       if (skipped.has(config.baseUrl)) continue
       const timeoutMs = stopAt - now()
       if (timeoutMs < 1_000) break
       try {
-        return await callProvider(config, { request, count, fetchImpl, timeoutMs })
+        const result = await callProvider(config, { content, count, fetchImpl, timeoutMs })
+        return figures.length ? { ...result, figuresUsed: useFigures } : result
       } catch (error) {
         errors.push(error)
         if (!error.retryable) break

@@ -113,7 +113,9 @@ export function createApp({
   })
   const jsonBody = express.json({ limit: '512kb' })
   const imageBody = express.json({ limit: '3mb' }) // question images arrive as base64 data URLs
-  app.use((req, res, next) => (req.path === '/api/question-images' ? imageBody : jsonBody)(req, res, next))
+  // Question images and AI requests carrying slide diagrams arrive as base64 data URLs.
+  const largeBodyPaths = new Set(['/api/question-images', '/api/questions/generate'])
+  app.use((req, res, next) => (largeBodyPaths.has(req.path) ? imageBody : jsonBody)(req, res, next))
   app.use(session({
     name: 'muna.sid',
     secret: sessionSecret,

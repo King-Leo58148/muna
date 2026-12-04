@@ -21,6 +21,15 @@ test('uploaded material is passed to the AI and long material is refused', async
   const tooLong = await client.post('/api/questions/generate').set('X-CSRF-Token', csrf)
     .send({ topic: 'Plants', count: 1, types: ['mcq'], source: 'x'.repeat(30_000) })
   assert.equal(tooLong.status, 400)
+
+  // Later batches of a large set pass earlier prompts so the AI does not repeat them.
+  const batch = await client.post('/api/questions/generate').set('X-CSRF-Token', csrf)
+    .send({ topic: 'Plants', count: 20, types: ['mcq'], avoid: ['What colour is chlorophyll?'] })
+  assert.equal(batch.status, 200, JSON.stringify(batch.body))
+  assert.deepEqual(received.avoid, ['What colour is chlorophyll?'])
+  const badAvoid = await client.post('/api/questions/generate').set('X-CSRF-Token', csrf)
+    .send({ topic: 'Plants', count: 1, types: ['mcq'], avoid: 'nope' })
+  assert.equal(badAvoid.status, 400)
 })
 
 test('the cloud generator puts the source material in the AI request', async () => {
@@ -32,8 +41,9 @@ test('the cloud generator puts the source material in the AI request', async () 
       return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ questions: [draft] }) } }], usage: {} }), { status: 200 })
     },
   })
-  await generate({ topic: 'Plants', count: 1, types: ['mcq'], difficulty: 'Mixed', notes: '', source: 'Chlorophyll is green.' })
+  await generate({ topic: 'Plants', count: 1, types: ['mcq'], difficulty: 'Mixed', notes: '', source: 'Chlorophyll is green.', avoid: ['Which gas do plants absorb?'] })
   assert.match(body, /Chlorophyll is green/)
+  assert.match(body, /Do NOT repeat[^"]*Which gas do plants absorb/)
   assert.match(body, /ONLY from the source material/)
 })
 

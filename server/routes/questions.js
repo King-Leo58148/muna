@@ -6,6 +6,9 @@ import { addQuestion } from '../lib/workspaceHelpers.js'
 import rateLimit from 'express-rate-limit'
 import { GENERATABLE_TYPES, GeneratorError, MAX_GENERATED_QUESTIONS, MAX_SOURCE_CHARS, draftToQuestionInput } from '../lib/questionGenerator.js'
 
+export const MAX_FIGURES_PER_REQUEST = 4
+const MAX_FIGURE_CHARS = 800_000 // ~600 KB of image as base64
+
 /** Validate an AI generation request, returning `{ error, field }` for the first problem found. */
 export function validateGenerateRequest(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return { error: 'Describe the questions you want generated.' }
@@ -24,6 +27,21 @@ export function validateGenerateRequest(body) {
   if (body.notes !== undefined && (typeof body.notes !== 'string' || body.notes.length > 500)) {
     return { error: 'Keep notes to 500 characters or fewer.', field: 'notes' }
   }
+  if (body.avoid !== undefined && (!Array.isArray(body.avoid) || body.avoid.length > 100
+    || body.avoid.some((prompt) => typeof prompt !== 'string' || prompt.length > 300))) {
+    return { error: 'The list of questions to avoid is invalid.', field: 'avoid' }
+  }
+  if (body.figures !== undefined) {
+    // A few small JPEGs per request: each image costs AI input tokens, and the request must stay under the body limit.
+    if (!Array.isArray(body.figures) || body.figures.length > MAX_FIGURES_PER_REQUEST
+      || body.figures.some((f) => !f || typeof f !== 'object'
+        || typeof f.id !== 'string' || !/^F\d{1,2}$/.test(f.id)
+        || typeof f.label !== 'string' || f.label.length > 40
+        || typeof f.dataUrl !== 'string' || f.dataUrl.length > MAX_FIGURE_CHARS
+        || !/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(f.dataUrl))) {
+      return { error: `Send up to ${MAX_FIGURES_PER_REQUEST} diagram images under 600 KB each.`, field: 'figures' }
+    }
+  }
   if (body.source !== undefined && typeof body.source !== 'string') return { error: 'The uploaded material could not be read.', field: 'source' }
   // The browser trims files to MAX_SOURCE_CHARS; allow some slack, refuse anything far bigger.
   if (typeof body.source === 'string' && body.source.length > MAX_SOURCE_CHARS * 2) {
@@ -36,7 +54,8 @@ export function validateGenerateRequest(body) {
 export function registerQuestionRoutes(router, db, { questionGenerator = null } = {}) {
   const generateLimiter = rateLimit({
     windowMs: 60 * 60 * 1000,
-    limit: 30,
+    // A 100-question set takes 5 requests, so this still allows several full sets an hour.
+    limit: 60,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     keyGenerator: (req) => `ai:${req.session?.user?.id || 'anon'}`,
@@ -65,7 +84,11 @@ export function registerQuestionRoutes(router, db, { questionGenerator = null } 
         difficulty: req.body.difficulty ?? 'Mixed',
         notes: typeof req.body.notes === 'string' ? req.body.notes.trim() : '',
         source: typeof req.body.source === 'string' ? req.body.source : '',
+        // Trimmed so even a 100-question set adds only a few thousand input characters.
+        avoid: (req.body.avoid ?? []).map((prompt) => prompt.trim().slice(0, 120)).filter(Boolean),
+        figures: (req.body.figures ?? []).map(({ id, label, dataUrl }) => ({ id, label, dataUrl })),
       })
+      const figureIds = new Set((req.body.figures ?? []).map((figure) => figure.id))
       const tags = [topic.slice(0, 40)]
       const drafts = []
       let rejected = 0
@@ -76,13 +99,14 @@ export function registerQuestionRoutes(router, db, { questionGenerator = null } 
         }
         const input = draftToQuestionInput(raw, tags)
         if (validateQuestion(input)) rejected += 1
-        else drafts.push(input)
+        // `figure` tells the browser which uploaded diagram to attach to this draft.
+        else drafts.push(figureIds.has(raw.figure) ? { ...input, figure: raw.figure } : input)
       }
       if (drafts.length === 0) {
         res.status(502).json({ error: 'The AI did not return any usable questions. Try a more specific topic.' })
         return
       }
-      res.json({ questions: drafts, rejected, usage: result.usage })
+      res.json({ questions: drafts, rejected, usage: result.usage, figuresSkipped: figureIds.size > 0 && !result.figuresUsed })
     } catch (error) {
       if (error instanceof GeneratorError) {
         res.status(error.statusCode).json({ error: error.message })
