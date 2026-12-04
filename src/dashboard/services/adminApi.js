@@ -9,10 +9,11 @@ export function getActiveOrganisationId() {
 }
 
 const TRANSIENT_STATUSES = new Set([502, 503, 504])
+const RETRYABLE_SERVER_STATUSES = new Set([500, 502, 503, 504])
 const RETRY_DELAYS_MS = [350, 900]
 
 export function isNetworkError(error) {
-  return Boolean(error && (error.status === 0 || TRANSIENT_STATUSES.has(error.status)))
+  return Boolean(error && (error.status === 0 || TRANSIENT_STATUSES.has(error.status) || error.transient))
 }
 
 function sleep(ms) {
@@ -64,22 +65,26 @@ async function apiRequest(path, { method = 'GET', body, csrfToken, organisationI
       throw error
     }
 
-    if (TRANSIENT_STATUSES.has(response.status) && attempt < maxAttempts - 1) {
-      await sleep(RETRY_DELAYS_MS[attempt])
-      continue
-    }
-
     // A proxy or gateway may answer with HTML; never surface a JSON parse error to the user.
     const payload = await response.json().catch(() => ({}))
     if (!response.ok) {
       // Only trust a string message; hosts such as Vercel answer with `error: { code, message }` objects.
       const serverMessage = typeof payload.error === 'string' ? payload.error : ''
-      const backendMissing = response.status === 404 && typeof payload.error !== 'string'
+      const platformServerError = response.status >= 500 && !serverMessage
+      if (
+        attempt < maxAttempts - 1
+        && ((canRetry && RETRYABLE_SERVER_STATUSES.has(response.status)) || TRANSIENT_STATUSES.has(response.status) || platformServerError)
+      ) {
+        await sleep(RETRY_DELAYS_MS[attempt])
+        continue
+      }
+      const backendMissing = response.status === 404 && !serverMessage
       const error = new Error(serverMessage || (backendMissing
         ? 'Muna\'s server is not reachable from this site right now. Please try again later.'
         : fallbackMessage(response.status)))
       error.status = response.status
       error.payload = payload
+      error.transient = Boolean(platformServerError || TRANSIENT_STATUSES.has(response.status))
       error.field = typeof payload.field === 'string' ? payload.field : null
       throw error
     }

@@ -8,6 +8,28 @@ export function ensureWorkspaceBootstrap(db, {
   orgName = 'Muna Workspace',
   orgSlug = 'muna-workspace',
 } = {}) {
+  // Fast read-only path so cold serverless starts do not open remote write transactions when already bootstrapped.
+  const existingOrg = db.prepare('SELECT * FROM organisations ORDER BY created_at ASC LIMIT 1').get()
+  const storedAdminPreview = !adminEmail
+    ? db.prepare('SELECT name, email, password_hash FROM admin_account WHERE id = 1').get()
+    : null
+  const previewEmail = String(adminEmail || storedAdminPreview?.email || '').trim().toLowerCase()
+  if (existingOrg) {
+    if (!previewEmail) {
+      return { organisation: existingOrg, ownerUser: null, ownerMembership: null }
+    }
+    const existingUser = db.prepare('SELECT * FROM users WHERE lower(email) = ?').get(previewEmail)
+    const previewHash = passwordHash || storedAdminPreview?.password_hash || null
+    if (existingUser && (existingUser.password_hash || !previewHash)) {
+      const existingMembership = db.prepare(`
+        SELECT * FROM memberships WHERE user_id = ? AND organisation_id = ?
+      `).get(existingUser.id, existingOrg.id)
+      if (existingMembership) {
+        return { organisation: existingOrg, ownerUser: existingUser, ownerMembership: existingMembership }
+      }
+    }
+  }
+
   return db.transaction(() => {
     const now = new Date().toISOString()
     let organisation = db.prepare('SELECT * FROM organisations ORDER BY created_at ASC LIMIT 1').get()

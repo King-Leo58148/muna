@@ -48,7 +48,8 @@ export function registerReviewRoutes(router, db) {
 
     let existingItems = []
     try {
-      existingItems = JSON.parse(existing.items_json || '[]')
+      const parsed = JSON.parse(existing.items_json || '[]')
+      existingItems = Array.isArray(parsed) ? parsed : []
     } catch {
       existingItems = []
     }

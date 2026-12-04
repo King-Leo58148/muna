@@ -151,11 +151,14 @@ export function useWorkspaceAuth(orgSlug = '', { applyDashboardData, clearDomain
         await syncWorkspaceSession()
       } catch (error) {
         if (!active) return
-        if (isNetworkError(error)) {
+        if (isNetworkError(error) || error.status >= 500) {
           setConnectionLost(true)
-          // Keep current session/checking state instead of booting the user off on network drops.
+          // Keep current session/checking state instead of booting the user off on temporary server/network drops.
           if (authStatusRef.current === 'authenticated') {
             setApiError('Connection lost. Reconnecting automatically…')
+          } else {
+            setApiError(error.message)
+            setAuthStatus('unauthenticated')
           }
           return
         }
@@ -178,7 +181,7 @@ export function useWorkspaceAuth(orgSlug = '', { applyDashboardData, clearDomain
         await syncWorkspaceSession()
       }
     } catch (error) {
-      if (!isNetworkError(error)) {
+      if (!isNetworkError(error) && !(error.status >= 500)) {
         handleApiError(error)
       }
     }

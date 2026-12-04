@@ -211,15 +211,17 @@ export function runMigrations(db) {
   ensureColumn('assessments', 'course', "TEXT NOT NULL DEFAULT ''")
   ensureColumn('assessments', 'announced_at', 'TEXT')
   ensureColumn('assessments', 'reminder_sent_at', 'TEXT')
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS question_images (
-      id TEXT PRIMARY KEY,
-      organisation_id TEXT NOT NULL,
-      mime TEXT NOT NULL,
-      data TEXT NOT NULL,
-      created_at TEXT NOT NULL
-    )
-  `)
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'question_images'").get()) {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS question_images (
+        id TEXT PRIMARY KEY,
+        organisation_id TEXT NOT NULL,
+        mime TEXT NOT NULL,
+        data TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      )
+    `)
+  }
 
   // Rebuild security_events when its event_type CHECK predates the current integrity event list.
   const eventsTableSql = db.prepare(
@@ -251,11 +253,19 @@ export function runMigrations(db) {
     db.pragma('foreign_keys = ON')
   }
 
-  db.exec(`
-    CREATE INDEX IF NOT EXISTS questions_org_idx ON questions (organisation_id, created_at);
-    CREATE INDEX IF NOT EXISTS answers_org_idx ON answers (organisation_id, submitted_at);
-    CREATE INDEX IF NOT EXISTS flags_org_idx ON flags (organisation_id, id);
-    CREATE INDEX IF NOT EXISTS assessments_org_idx ON assessments (organisation_id, created_at);
-    CREATE INDEX IF NOT EXISTS audit_logs_org_idx ON audit_logs (organisation_id, created_at);
-  `)
+  const orgIndexes = [
+    ['questions_org_idx', 'CREATE INDEX IF NOT EXISTS questions_org_idx ON questions (organisation_id, created_at)'],
+    ['answers_org_idx', 'CREATE INDEX IF NOT EXISTS answers_org_idx ON answers (organisation_id, submitted_at)'],
+    ['flags_org_idx', 'CREATE INDEX IF NOT EXISTS flags_org_idx ON flags (organisation_id, id)'],
+    ['assessments_org_idx', 'CREATE INDEX IF NOT EXISTS assessments_org_idx ON assessments (organisation_id, created_at)'],
+    ['audit_logs_org_idx', 'CREATE INDEX IF NOT EXISTS audit_logs_org_idx ON audit_logs (organisation_id, created_at)'],
+  ]
+  const existingIndexes = new Set(
+    db.prepare(`
+      SELECT name FROM sqlite_master
+      WHERE type = 'index' AND name IN (${orgIndexes.map(() => '?').join(', ')})
+    `).all(...orgIndexes.map(([name]) => name)).map((row) => row.name),
+  )
+  const missingIndexSql = orgIndexes.filter(([name]) => !existingIndexes.has(name)).map(([, sql]) => sql).join(';\n')
+  if (missingIndexSql) db.exec(`${missingIndexSql};`)
 }

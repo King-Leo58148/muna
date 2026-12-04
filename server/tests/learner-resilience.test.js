@@ -6,6 +6,9 @@ import { test } from 'node:test'
 import Database from 'libsql'
 import { createApp } from '../app.js'
 import { createDatabase } from '../db.js'
+import { ensureWorkspaceBootstrap } from '../db/bootstrap.js'
+import { applySchema } from '../db/schema.js'
+import { SQLiteSessionStore } from '../sqlite-session-store.js'
 import { bootstrapAdmin, createTestContext, signInMentee } from './helpers.js'
 
 test('legacy database migration preserves strike, password, and recording columns during quiz delivery', async () => {
@@ -194,4 +197,72 @@ test('replica miss triggers throttled sync before learner attempt operations ret
 
   const app2 = createApp({ db, setupCode: 'test-setup-code', sessionSecret: 'test-session-secret-long-enough-for-tests' })
   assert.ok(app2)
+})
+
+test('review, analytics, session store, and repeat bootstrap handle malformed rows without 500 errors', async () => {
+  const { db, app, agent } = createTestContext()
+  const admin = agent()
+  const setup = await bootstrapAdmin(admin)
+  const adminCsrf = setup.body.csrfToken
+
+  // Cold-start schema / bootstrap helpers are idempotent on already-initialized databases.
+  applySchema(db)
+  const again = ensureWorkspaceBootstrap(db, { adminEmail: 'mentor@example.test' })
+  assert.ok(again.organisation)
+
+  // Session store handles invalid JSON rows and bad cookie expiry without crashing callers.
+  const store = new SQLiteSessionStore(db)
+  db.prepare('INSERT INTO sessions (sid, data, expires) VALUES (?, ?, ?)').run('corrupt-sid', '{not-json', Date.now() + 60_000)
+  await new Promise((resolve, reject) => {
+    store.get('corrupt-sid', (err, sess) => {
+      if (err) reject(err)
+      else {
+        assert.equal(sess, null)
+        resolve()
+      }
+    })
+  })
+  await new Promise((resolve, reject) => {
+    store.set('nan-expiry-sid', { cookie: { expires: 'invalid-date' } }, (err) => (err ? reject(err) : resolve()))
+  })
+
+  const q = await admin.post('/api/questions').set('X-CSRF-Token', adminCsrf).send({
+    type: 'theory',
+    prompt: 'Explain cleanly.',
+    points: 4,
+  })
+  const m = await admin.post('/api/mentees').set('X-CSRF-Token', adminCsrf).send({ name: 'Bola', email: 'bola@example.test' })
+  const mentee = m.body.mentee
+  const learner = await signInMentee(app, admin, adminCsrf, mentee)
+
+  const a = await admin.post('/api/assessments').set('X-CSRF-Token', adminCsrf).send({
+    title: 'Review & Analytics Test',
+    questionIds: [q.body.question.id],
+    menteeIds: [mentee.id],
+  })
+  const assessmentId = a.body.assessment.id
+  await admin.patch(`/api/assessments/${assessmentId}/status`).set('X-CSRF-Token', adminCsrf).send({ status: 'Published' })
+
+  const started = await learner.client.post(`/api/learner/assessments/${assessmentId}/start`).set('X-CSRF-Token', learner.csrf).send({ menteeId: mentee.id })
+  const attemptId = started.body.attempt.id
+  await learner.client.post(`/api/learner/assessments/${assessmentId}/attempts`).set('X-CSRF-Token', learner.csrf).send({
+    menteeId: mentee.id,
+    attemptId,
+    answers: { [q.body.question.id]: 'Structured proof.' },
+  })
+
+  // Inject malformed JSON shapes into persisted review/attempt payloads.
+  const answerRow = db.prepare('SELECT id FROM answers WHERE attempt_id = ?').get(attemptId)
+  db.prepare("UPDATE answers SET items_json = 'null' WHERE id = ?").run(answerRow.id)
+  db.prepare("UPDATE assessment_attempts SET answers_json = '{}' WHERE id = ?").run(attemptId)
+
+  const reviewRes = await admin.patch(`/api/answers/${answerRow.id}/review`).set('X-CSRF-Token', adminCsrf).send({
+    decision: 'Approved',
+    feedback: 'Looks good.',
+    itemGrades: [{ questionId: q.body.question.id, earnedPoints: 4 }],
+  })
+  assert.equal(reviewRes.status, 200)
+
+  const analyticsRes = await admin.get(`/api/assessments/${assessmentId}/analytics`)
+  assert.equal(analyticsRes.status, 200)
 })

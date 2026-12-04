@@ -141,6 +141,7 @@ export function uniqueSlugForOrg(db, name) {
 }
 
 export function assessmentFromRow(db, row) {
+  if (!row) return null
   const grants = db.prepare(`
     SELECT id, mentee_id AS menteeId, extra_attempts AS extraAttempts, reason, granted_by AS grantedBy, created_at AS createdAt
     FROM extra_attempt_grants

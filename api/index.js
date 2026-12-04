@@ -1,7 +1,8 @@
 // Vercel serverless entry: runs the Muna API on Vercel with the database on Turso (free, no card).
 // Required Vercel environment variables: SESSION_SECRET, SETUP_CODE, TURSO_DATABASE_URL, TURSO_AUTH_TOKEN.
 // Optional: GROQ_API_KEY, CEREBRAS_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY, MISTRAL_API_KEY, GITHUB_MODELS_TOKEN (free AI questions, failover in that order), SMTP_URL + SMTP_FROM (real emails), GOOGLE_/GITHUB_CLIENT_ID + _SECRET (SSO), APP_ORIGIN.
-import { mkdirSync, rmSync } from 'node:fs'
+import { mkdirSync, readdirSync, rmSync } from 'node:fs'
+import path from 'node:path'
 import process from 'node:process'
 import { createApp } from '../server/app.js'
 import { createDatabase } from '../server/db.js'
@@ -32,9 +33,29 @@ function recordingStoreOrNull() {
 }
 
 const REPLICA_PATH = process.env.MUNA_REPLICA_PATH || '/tmp/muna/replica.db'
+const REPLICA_CORRUPT_RE = /InvalidLocalState|metadata file|SQLITE_CORRUPT|SQLITE_NOTADB|database disk image is malformed|no such table/i
 
 function removeReplicaFiles() {
-  for (const suffix of ['', '-wal', '-shm', '-info', '-client_wal_index']) rmSync(REPLICA_PATH + suffix, { force: true })
+  const dir = path.dirname(REPLICA_PATH)
+  const base = path.basename(REPLICA_PATH)
+  try {
+    for (const entry of readdirSync(dir)) {
+      if (entry === base || entry.startsWith(`${base}-`) || entry.startsWith(`${base}.`)) {
+        rmSync(path.join(dir, entry), { recursive: true, force: true })
+      }
+    }
+  } catch {
+    for (const suffix of ['', '-wal', '-shm', '-info', '-journal', '-client_wal_index']) {
+      rmSync(REPLICA_PATH + suffix, { recursive: true, force: true })
+    }
+  }
+}
+
+function sendJsonError(res, statusCode, message) {
+  if (res.headersSent) return
+  res.statusCode = statusCode
+  res.setHeader('Content-Type', 'application/json')
+  res.end(JSON.stringify({ error: message }))
 }
 
 /**
@@ -43,6 +64,7 @@ function removeReplicaFiles() {
  * and every request on that instance would fail. So a replica that will not open is deleted and pulled fresh.
  */
 function openReplica(env) {
+  mkdirSync(path.dirname(REPLICA_PATH), { recursive: true })
   const open = () => createDatabase(REPLICA_PATH, { seed: false, syncUrl: env.TURSO_DATABASE_URL, authToken: env.TURSO_AUTH_TOKEN })
   try {
     return open()
@@ -98,6 +120,11 @@ function buildHandler() {
   let lastSweep = 0
   let lastSyncAt = Date.now()
   return function handleRequest(req, res, retriedReplica = false) {
+    const resetReplica = () => {
+      try { db.close() } catch { /* already unusable */ }
+      removeReplicaFiles()
+      handler = null
+    }
     // Pull other instances' writes (sessions, attempts, …). db.sync() blocks every request on this instance, so
     // syncing on each request queued a busy quiz into 30 s timeouts; once a second keeps reads fresh enough, and a
     // missing session or attempt triggers its own sync (see sqlite-session-store.js and db.syncIfStale).
@@ -109,17 +136,13 @@ function buildHandler() {
       } catch (error) {
         console.error('Turso sync failed:', error.message)
         // A replica broken mid-sync cannot recover by itself: drop it and rebuild immediately so this request succeeds.
-        if (/InvalidLocalState|metadata file/i.test(error.message)) {
-          try { db.close() } catch { /* already unusable */ }
-          removeReplicaFiles()
-          handler = null
+        if (REPLICA_CORRUPT_RE.test(error.message)) {
+          resetReplica()
           if (!retriedReplica) {
             handler = buildHandler()
             return handler(req, res, true)
           }
-          res.statusCode = 503
-          res.setHeader('Content-Type', 'application/json')
-          res.end(JSON.stringify({ error: 'Database is recovering. Please try again in a moment.' }))
+          sendJsonError(res, 503, 'Database is recovering. Please try again in a moment.')
           return undefined
         }
       }
@@ -129,12 +152,35 @@ function buildHandler() {
       lastSweep = Date.now()
       try { sweepOverdueAttempts(db) } catch (error) { console.error('Overdue sweep failed:', error.message) }
     }
-    return app(req, res)
+    try {
+      return app(req, res)
+    } catch (error) {
+      console.error('Serverless request failed:', error)
+      if (!local && REPLICA_CORRUPT_RE.test(error?.message || '')) {
+        resetReplica()
+        if (!retriedReplica && !res.headersSent) {
+          handler = buildHandler()
+          return handler(req, res, true)
+        }
+      }
+      sendJsonError(res, 503, 'The server ran into a problem. Please try again in a moment.')
+      return undefined
+    }
   }
 }
 
 let handler
 export default function muna(req, res) {
-  handler ||= buildHandler()
-  return handler(req, res)
+  try {
+    handler ||= buildHandler()
+    return handler(req, res)
+  } catch (error) {
+    console.error('Server initialization failed:', error)
+    handler = null
+    if (REPLICA_CORRUPT_RE.test(error?.message || '')) {
+      removeReplicaFiles()
+    }
+    sendJsonError(res, 503, 'The server is waking up. Please try again in a moment.')
+    return undefined
+  }
 }

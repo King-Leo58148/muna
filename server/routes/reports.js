@@ -83,11 +83,13 @@ export function registerReportRoutes(router, db) {
     for (const attempt of finalizedAttempts) {
       let items
       try {
-        items = JSON.parse(attempt.answers_json || '[]') || []
+        const parsed = JSON.parse(attempt.answers_json || '[]')
+        items = Array.isArray(parsed) ? parsed : []
       } catch {
         items = []
       }
       for (const item of items) {
+        if (!item) continue
         const stat = itemStats.get(item.questionId)
         if (!stat) continue
         stat.responseCount++

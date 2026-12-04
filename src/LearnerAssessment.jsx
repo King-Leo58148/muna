@@ -293,7 +293,9 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
       setLastSavedAt(payload.lastSavedAt)
       setSaveState('saved')
     }
-    if (Array.isArray(payload.questions)) setActiveQuestions(payload.questions)
+    if (Array.isArray(payload.questions)) {
+      setActiveQuestions((current) => (payload.questions.length >= current.length ? payload.questions : current))
+    }
     if (!response.ok && response.status !== 422) setSaveState('error')
     return payload
   }, [menteeId, selectedId, loadAssessments, finishAttempt])

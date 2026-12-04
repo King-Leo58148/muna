@@ -2,8 +2,38 @@ import { SECURITY_EVENT_TYPES } from '../lib/validation.js'
 
 export const SECURITY_EVENT_CHECK_LIST = SECURITY_EVENT_TYPES.map((type) => `'${type}'`).join(', ')
 
+const SCHEMA_TABLES = [
+  'questions',
+  'answers',
+  'flags',
+  'review_history',
+  'mentees',
+  'assessments',
+  'assessment_questions',
+  'assessment_assignments',
+  'assessment_attempts',
+  'security_events',
+  'audit_logs',
+  'extra_attempt_grants',
+  'sessions',
+  'admin_account',
+  'organisations',
+  'users',
+  'memberships',
+  'invitations',
+  'email_verification_tokens',
+  'password_reset_tokens',
+  'oauth_identities',
+  'oauth_states',
+]
+
 /** Create the initial SQLite schema and indexes if they do not exist. */
 export function applySchema(db) {
+  const existing = db.prepare(`
+    SELECT COUNT(*) AS count FROM sqlite_master
+    WHERE type = 'table' AND name IN (${SCHEMA_TABLES.map(() => '?').join(', ')})
+  `).get(...SCHEMA_TABLES)
+  if (existing?.count === SCHEMA_TABLES.length) return
   db.exec(`
     CREATE TABLE IF NOT EXISTS questions (
       id TEXT PRIMARY KEY,
