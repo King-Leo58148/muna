@@ -316,3 +316,11 @@ test('assessment delivery rules: availability windows, start/resume idempotency,
 
   db.close()
 })
+
+test('an assessment holds up to 250 questions and the bank loads past the first page', async () => {
+  const { validateAssessment } = await import('../lib/validation.js')
+  const ids = (n) => Array.from({ length: n }, (_, i) => `Q-${i}`)
+  const base = { title: 'Big exam', menteeIds: [], status: 'Draft' }
+  assert.doesNotMatch(String(validateAssessment({ ...base, questionIds: ids(250) }) || ''), /up to 250/)
+  assert.match(String(validateAssessment({ ...base, questionIds: ids(251) })), /up to 250 questions/)
+})

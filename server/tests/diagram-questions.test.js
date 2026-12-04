@@ -46,8 +46,9 @@ test('the cloud generator sends diagrams only to a model that reads images', asy
   assert.match(calls[0].url, /generativelanguage/, 'Cerebras cannot read images, so Gemini is used')
   const parts = calls[0].body.messages[1].content
   assert.ok(Array.isArray(parts))
-  assert.match(parts[0].text, /find a specific value/)
-  assert.equal(parts.at(-1).image_url.url, tinyJpeg)
+  assert.equal(parts[0].text, 'Figure F1:')
+  assert.equal(parts[1].image_url.url, tinyJpeg)
+  assert.match(parts.at(-1).text, /find a specific value/)
 
   await generate({ topic: 'Circuits', count: 2, types: ['mcq'], difficulty: 'Mixed' })
   assert.match(calls[1].url, /cerebras/, 'text-only requests keep the usual provider order')

@@ -221,7 +221,7 @@ export function createOllamaQuestionGenerator({ env = process.env, fetchImpl = g
  * <PROVIDER>_VISION_MODEL). Cerebras has none, so diagram requests skip it.
  */
 export const CLOUD_PROVIDERS = {
-  groq: { keyVar: 'GROQ_API_KEY', modelVar: 'GROQ_MODEL', label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', model: 'openai/gpt-oss-120b', fallbackModels: ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b'], visionModel: 'meta-llama/llama-4-scout-17b-16e-instruct' },
+  groq: { keyVar: 'GROQ_API_KEY', modelVar: 'GROQ_MODEL', label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', model: 'openai/gpt-oss-120b', fallbackModels: ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b'], visionModel: 'qwen/qwen3.8-27b' },
   cerebras: { keyVar: 'CEREBRAS_API_KEY', modelVar: 'CEREBRAS_MODEL', label: 'Cerebras', baseUrl: 'https://api.cerebras.ai/v1', model: 'gpt-oss-120b', fallbackModels: ['llama3.1-8b'] },
   gemini: { keyVar: 'GEMINI_API_KEY', modelVar: 'GEMINI_MODEL', label: 'Google Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash', fallbackModels: ['gemini-2.5-flash-lite'], visionModel: 'gemini-2.5-flash' },
   openrouter: { keyVar: 'OPENROUTER_API_KEY', modelVar: 'OPENROUTER_MODEL', label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', model: 'openai/gpt-oss-120b:free', fallbackModels: ['meta-llama/llama-3.3-70b-instruct:free'], visionModel: 'meta-llama/llama-4-maverick:free' },
@@ -252,6 +252,8 @@ export function cloudProvidersFromEnv(env) {
 const DEFAULT_CLOUD_DEADLINE_MS = 27_000
 
 const isReasoningModel = (model) => /gpt-oss/i.test(model)
+// Qwen 3.x thinks before answering by default; on Groq that breaks JSON mode and spends tokens, so it is turned off.
+const isQwenThinkingModel = (model) => /qwen3/i.test(model)
 
 /** True when the provider says the model is retired or unknown (Groq: 400 model_decommissioned, 404 model_not_found). */
 function isModelUnavailable(status, payload) {
@@ -277,6 +279,7 @@ async function callProvider(config, { content, count, fetchImpl, timeoutMs }) {
         max_tokens: Math.min(8000, 400 + count * 350) + (isReasoningModel(config.model) ? 1500 : 0),
         response_format: { type: 'json_object' },
         ...(isReasoningModel(config.model) ? { reasoning_effort: 'low' } : {}),
+        ...(isQwenThinkingModel(config.model) ? { reasoning_effort: 'none' } : {}),
         messages: [
           { role: 'system', content: SYSTEM_PROMPT },
           { role: 'user', content },
@@ -341,12 +344,13 @@ export function createCloudQuestionGenerator({ env = process.env, fetchImpl = gl
       '',
       `Reply with a single JSON object matching this JSON Schema:\n${JSON.stringify(QUESTION_SCHEMA)}`,
     ].join('\n')
-    // OpenAI-style multi-part message: the request text, then each figure preceded by its id.
+    // OpenAI-style multi-part message: each figure after its id, then the request. Vision models answer reliably
+    // with the images first; with the request first, Qwen on Groq returned empty JSON.
     const content = useFigures
-      ? [{ type: 'text', text: request }, ...figures.flatMap((f) => [
+      ? [...figures.flatMap((f) => [
         { type: 'text', text: `Figure ${f.id}:` },
         { type: 'image_url', image_url: { url: f.dataUrl } },
-      ])]
+      ]), { type: 'text', text: request }]
       : request
     const candidates = useFigures ? visionProviders : providers
 

@@ -1,6 +1,9 @@
 import { useState } from 'react'
 import { QUESTION_TYPE_LABELS } from '../../questionTypes'
 
+/** Most questions one assessment can hold (matches the server's MAX_ASSESSMENT_QUESTIONS). */
+const MAX_QUESTIONS = 250
+
 /** Modal dialog for creating or editing a draft assessment and its delivery rules. */
 export default function AssessmentModal({
   editing,
@@ -19,7 +22,24 @@ export default function AssessmentModal({
   const course = (form.course || '').trim().toLowerCase()
   const courses = [...new Set(questions.flatMap((q) => q.tags || []).filter(Boolean))].sort()
   const inCourse = (q) => !course || (q.tags || []).some((tag) => tag.toLowerCase() === course)
-  const visibleQuestions = questions.filter((q) => showAllQuestions || inCourse(q) || form.questionIds.includes(q.id))
+  const [labelFilter, setLabelFilter] = useState('')
+  const [questionSearch, setQuestionSearch] = useState('')
+  const search = questionSearch.trim().toLowerCase()
+  // A chosen label shows exactly that set; otherwise the course (plus anything already picked) is shown.
+  const visibleQuestions = questions
+    .filter((q) => (labelFilter
+      ? (q.tags || []).includes(labelFilter)
+      : showAllQuestions || inCourse(q) || form.questionIds.includes(q.id)))
+    .filter((q) => !search || q.prompt.toLowerCase().includes(search) || q.id.toLowerCase().includes(search))
+  const visibleIds = visibleQuestions.map((q) => q.id)
+  const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((id) => form.questionIds.includes(id))
+  const selectVisible = (on) => setForm((current) => ({
+    ...current,
+    // The server refuses more than MAX_QUESTIONS, so select-all stops there.
+    questionIds: on
+      ? [...new Set([...current.questionIds, ...visibleIds])].slice(0, MAX_QUESTIONS)
+      : current.questionIds.filter((id) => !visibleIds.includes(id)),
+  }))
   return (
     <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
       <section className="modal-card assessment-modal" role="dialog" aria-modal="true" aria-labelledby="create-assessment-title">
@@ -147,19 +167,32 @@ export default function AssessmentModal({
           <p className="assessment-choice-empty">Strict web mode and camera-required exams lock the screen. Leaving the page, full screen or the camera view is a strike, and reaching the limit auto-submits. Browser controls can&apos;t stop a second device or a phone camera; recordings and the event log help mentors spot that.</p>
 
           <fieldset className="assessment-choice-group">
-            <legend>Questions <span>{form.questionIds.length} selected</span></legend>
+            <legend>Questions <span>{form.questionIds.length} / {MAX_QUESTIONS} selected</span></legend>
             <div className="assessment-question-tools">
               <button type="button" className="button button-secondary button-sm" onClick={onWriteQuestion}>+ Write a question</button>
               <button type="button" className="button button-secondary button-sm" onClick={onGenerateQuestions}>✦ Generate with AI</button>
-              {course && <label className="checkbox-inline"><input type="checkbox" checked={showAllQuestions} onChange={(event) => setShowAllQuestions(event.target.checked)} /><span>Show questions from other courses</span></label>}
+              {course && !labelFilter && <label className="checkbox-inline"><input type="checkbox" checked={showAllQuestions} onChange={(event) => setShowAllQuestions(event.target.checked)} /><span>Show questions from other courses</span></label>}
+            </div>
+            <div className="assessment-question-filter">
+              <select value={labelFilter} onChange={(event) => setLabelFilter(event.target.value)} aria-label="Filter questions by label">
+                <option value="">{course ? 'This course' : 'All labels'}</option>
+                {courses.map((name) => <option key={name} value={name}>{name} ({questions.filter((q) => (q.tags || []).includes(name)).length})</option>)}
+              </select>
+              <input type="search" value={questionSearch} onChange={(event) => setQuestionSearch(event.target.value)} placeholder="Search questions" aria-label="Search questions" />
+              <button type="button" className="button button-primary button-sm" disabled={!visibleIds.length || allVisibleSelected || form.questionIds.length >= MAX_QUESTIONS} onClick={() => selectVisible(true)}>
+                Select all {visibleIds.length} shown
+              </button>
+              <button type="button" className="button button-secondary button-sm" disabled={!visibleIds.some((id) => form.questionIds.includes(id))} onClick={() => selectVisible(false)}>
+                Clear shown
+              </button>
             </div>
             <p className="assessment-choice-empty">New questions are tagged with this course and added here. You can save the assessment with no questions, notify mentees of the date, and add questions later. Publishing needs at least one.</p>
             {visibleQuestions.length ? visibleQuestions.map((question) => (
               <label className={`assessment-choice ${form.questionIds.includes(question.id) ? 'assessment-choice-selected' : ''}`} key={question.id}>
-                <input type="checkbox" checked={form.questionIds.includes(question.id)} onChange={() => onToggleSelection('questionIds', question.id)} />
-                <span><strong>{question.prompt}</strong><small>{question.id} · {QUESTION_TYPE_LABELS[question.type || 'mcq']} · {question.points ?? 1} pts</small></span>
+                <input type="checkbox" checked={form.questionIds.includes(question.id)} disabled={!form.questionIds.includes(question.id) && form.questionIds.length >= MAX_QUESTIONS} onChange={() => onToggleSelection('questionIds', question.id)} />
+                <span><strong>{question.prompt}</strong><small>{question.id} · {QUESTION_TYPE_LABELS[question.type || 'mcq']} · {question.points ?? 1} pts{question.tags?.length ? ` · ${question.tags.join(', ')}` : ''}</small></span>
               </label>
-            )) : <p className="assessment-choice-empty">{course ? 'No questions for this course yet. Write or generate some above.' : 'No questions yet. Write or generate some above.'}</p>}
+            )) : <p className="assessment-choice-empty">{labelFilter || search ? 'No questions match this label or search.' : course ? 'No questions for this course yet. Write or generate some above.' : 'No questions yet. Write or generate some above.'}</p>}
           </fieldset>
           <fieldset className="assessment-choice-group">
             <legend>Assign to mentees <span>{form.assignAll ? 'Everyone' : `${form.menteeIds.length} selected`}</span></legend>

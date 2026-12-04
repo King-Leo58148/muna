@@ -2,6 +2,9 @@ import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
 import { SEB_KEY_REGEX } from './seb.js'
 
+/** Most questions one assessment can hold. */
+export const MAX_ASSESSMENT_QUESTIONS = 250
+
 export const NAVIGATION_MODES = ['free', 'sequential']
 export const FEEDBACK_POLICIES = ['immediate', 'after_deadline', 'manual']
 export const SECURITY_MODES = ['standard', 'strict_web', 'seb']
@@ -59,8 +62,8 @@ export function validateAssessment(input) {
     return 'Assessment instructions must be 1000 characters or fewer.'
   }
   const questionIds = input.questionIds
-  if (!Array.isArray(questionIds) || questionIds.length > 500 || questionIds.some((id) => typeof id !== 'string' || !id)) {
-    return 'An assessment can hold up to 500 questions.'
+  if (!Array.isArray(questionIds) || questionIds.length > MAX_ASSESSMENT_QUESTIONS || questionIds.some((id) => typeof id !== 'string' || !id)) {
+    return `An assessment can hold up to ${MAX_ASSESSMENT_QUESTIONS} questions.`
   }
   if (new Set(questionIds).size !== questionIds.length) return 'A question cannot be added more than once.'
   if (input.course !== undefined && (typeof input.course !== 'string' || input.course.trim().length > 80)) return 'Course name must be 80 characters or fewer.'

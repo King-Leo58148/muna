@@ -112,9 +112,17 @@ export function clearCsrfTokenCache() {
   csrfTokenRequest = null
 }
 
+/** Every question in the bank: the API pages at most 100 at a time, so keep reading until the last page. */
+async function loadAllQuestions() {
+  const first = await apiRequest('/questions?limit=100&page=1')
+  const pages = first.pagination?.pages || 1
+  const rest = await Promise.all(Array.from({ length: pages - 1 }, (_, i) => apiRequest(`/questions?limit=100&page=${i + 2}`)))
+  return { questions: [first, ...rest].flatMap((page) => page.questions) }
+}
+
 export async function loadDashboardData() {
   const [questions, answers, flags, summary, mentees, assessments, membersData, invitationsData] = await Promise.all([
-    apiRequest('/questions'),
+    loadAllQuestions(),
     apiRequest('/answers'),
     apiRequest('/flags'),
     apiRequest('/dashboard/summary'),
