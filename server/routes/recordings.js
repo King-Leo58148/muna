@@ -42,6 +42,9 @@ export function registerLearnerRecordingRoutes(router, { db, checkLearnerAccess,
       res.status(400).json({ error: 'The recording chunk is empty.' })
       return
     }
+    if (db.isReplica && !db.prepare('SELECT 1 FROM assessment_attempts WHERE id = ? AND mentee_id = ?').get(attemptId, menteeId)) {
+      db.syncIfStale?.(250)
+    }
     const attempt = db.prepare('SELECT * FROM assessment_attempts WHERE id = ?').get(attemptId)
     if (!attempt || attempt.mentee_id !== menteeId) {
       res.status(404).json({ error: 'Attempt not found.' })

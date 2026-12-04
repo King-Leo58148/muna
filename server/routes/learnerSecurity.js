@@ -86,6 +86,9 @@ export function registerLearnerSecurityRoutes(router, { db, checkLearnerAccess }
       res.status(400).json({ error: 'Client timestamp must be valid ISO date if provided.' })
       return
     }
+    if (db.isReplica && !db.prepare('SELECT 1 FROM assessment_attempts WHERE id = ? AND mentee_id = ?').get(req.params.attemptId, menteeId)) {
+      db.syncIfStale?.(250)
+    }
 
     const tx = db.transaction(() => {
       const attempt = db.prepare('SELECT * FROM assessment_attempts WHERE id = ?').get(req.params.attemptId)
@@ -150,7 +153,7 @@ export function registerLearnerSecurityRoutes(router, { db, checkLearnerAccess }
         recorded: Boolean(eventRow),
         terminated: false,
         strike: Boolean(strike?.counted),
-        violations: strike?.violations ?? db.prepare('SELECT violation_count FROM assessment_attempts WHERE id = ?').get(attempt.id).violation_count,
+        violations: strike?.violations ?? db.prepare('SELECT violation_count FROM assessment_attempts WHERE id = ?').get(attempt.id)?.violation_count ?? 0,
         maxViolations: assessment.max_violations || 3,
         event: eventRow ? securityEventFromRow(eventRow) : null,
       }

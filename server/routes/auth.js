@@ -17,6 +17,7 @@ export function registerAuthRoutes(router, {
   orgName,
   orgSlug,
   authLimiter,
+  loginLimiter = (req, res, next) => next(),
   onVerificationEmail,
   onPasswordResetEmail,
   oauth,
@@ -346,7 +347,7 @@ export function registerAuthRoutes(router, {
     }
   })
 
-  router.post('/auth/login', authLimiter, verifyCsrf, async (req, res, next) => {
+  router.post('/auth/login', authLimiter, loginLimiter, verifyCsrf, async (req, res, next) => {
     try {
       const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : ''
       const password = typeof req.body?.password === 'string' ? req.body.password : ''

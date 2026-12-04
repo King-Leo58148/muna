@@ -84,6 +84,11 @@ export function runMigrations(db) {
           results_released INTEGER NOT NULL DEFAULT 0 CHECK (results_released IN (0, 1)),
           security_mode TEXT NOT NULL DEFAULT 'standard' CHECK (security_mode IN ('standard', 'strict_web', 'seb')),
           require_fullscreen INTEGER NOT NULL DEFAULT 0 CHECK (require_fullscreen IN (0, 1)),
+          start_password_hash TEXT,
+          exit_password_hash TEXT,
+          require_camera INTEGER NOT NULL DEFAULT 0,
+          record_camera INTEGER NOT NULL DEFAULT 0,
+          max_violations INTEGER NOT NULL DEFAULT 3,
           seb_config_key TEXT,
           seb_browser_exam_key TEXT,
           status TEXT NOT NULL DEFAULT 'Draft' CHECK (status IN ('Draft', 'Published', 'Paused')),
@@ -94,12 +99,14 @@ export function runMigrations(db) {
           id, organisation_id, title, description, max_attempts, time_limit_minutes,
           available_from, available_until, shuffle_questions, shuffle_options, navigation_mode,
           feedback_policy, results_released, security_mode, require_fullscreen,
+          start_password_hash, exit_password_hash, require_camera, record_camera, max_violations,
           seb_config_key, seb_browser_exam_key, status, created_at, updated_at
         )
         SELECT
           id, organisation_id, title, description, max_attempts, time_limit_minutes,
           available_from, available_until, shuffle_questions, shuffle_options, navigation_mode,
           feedback_policy, results_released, security_mode, require_fullscreen,
+          start_password_hash, exit_password_hash, require_camera, record_camera, max_violations,
           seb_config_key, seb_browser_exam_key, status, created_at, updated_at
         FROM assessments;
         DROP TABLE assessments;
@@ -134,17 +141,23 @@ export function runMigrations(db) {
           question_order_json TEXT NOT NULL DEFAULT '[]',
           option_orders_json TEXT NOT NULL DEFAULT '{}',
           last_saved_at TEXT,
+          violation_count INTEGER NOT NULL DEFAULT 0,
+          last_violation_at TEXT,
+          recording_chunks INTEGER NOT NULL DEFAULT 0,
+          recording_bytes INTEGER NOT NULL DEFAULT 0,
           submitted_at TEXT NOT NULL
         );
         INSERT INTO assessment_attempts_new (
           id, assessment_id, mentee_id, answers_json, score, grading_status, earned_points, max_points,
           status, termination_reason, started_at, expires_at, draft_answers_json, question_order_json,
-          option_orders_json, last_saved_at, submitted_at
+          option_orders_json, last_saved_at, violation_count, last_violation_at, recording_chunks,
+          recording_bytes, submitted_at
         )
         SELECT
           id, assessment_id, mentee_id, answers_json, score, grading_status, earned_points, max_points,
           status, termination_reason, started_at, expires_at, draft_answers_json, question_order_json,
-          option_orders_json, last_saved_at, submitted_at
+          option_orders_json, last_saved_at, violation_count, last_violation_at, recording_chunks,
+          recording_bytes, submitted_at
         FROM assessment_attempts;
         DROP TABLE assessment_attempts;
         ALTER TABLE assessment_attempts_new RENAME TO assessment_attempts;
@@ -154,6 +167,17 @@ export function runMigrations(db) {
     })()
     db.pragma('foreign_keys = ON')
   }
+
+  // Re-ensure columns added prior to earlier table rebuilds so already-migrated databases stay repaired.
+  ensureColumn('assessments', 'start_password_hash', 'TEXT')
+  ensureColumn('assessments', 'exit_password_hash', 'TEXT')
+  ensureColumn('assessments', 'require_camera', 'INTEGER NOT NULL DEFAULT 0')
+  ensureColumn('assessments', 'record_camera', 'INTEGER NOT NULL DEFAULT 0')
+  ensureColumn('assessments', 'max_violations', 'INTEGER NOT NULL DEFAULT 3')
+  ensureColumn('assessment_attempts', 'violation_count', 'INTEGER NOT NULL DEFAULT 0')
+  ensureColumn('assessment_attempts', 'last_violation_at', 'TEXT')
+  ensureColumn('assessment_attempts', 'recording_chunks', 'INTEGER NOT NULL DEFAULT 0')
+  ensureColumn('assessment_attempts', 'recording_bytes', 'INTEGER NOT NULL DEFAULT 0')
 
   const menteesTableSql = db.prepare(
     "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'mentees'"

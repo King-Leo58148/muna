@@ -66,7 +66,10 @@ function buildHandler() {
   const db = local
     ? createDatabase(env.TURSO_DATABASE_URL.slice(5), { seed: false })
     : openReplica(env)
-  if (local) db.sync = () => {}
+  if (local) {
+    db.sync = () => {}
+    db.syncIfStale = () => false
+  }
 
   const emailConfigured = Boolean(env.SMTP_URL && env.SMTP_FROM && env.APP_ORIGIN)
   const mailer = createMailerFromEnv(env)
@@ -93,23 +96,31 @@ function buildHandler() {
   })
 
   let lastSweep = 0
-  let lastSyncAt = 0
-  return (req, res) => {
+  let lastSyncAt = Date.now()
+  return function handleRequest(req, res, retriedReplica = false) {
     // Pull other instances' writes (sessions, attempts, …). db.sync() blocks every request on this instance, so
     // syncing on each request queued a busy quiz into 30 s timeouts; once a second keeps reads fresh enough, and a
-    // missing session triggers its own sync (see sqlite-session-store.js).
+    // missing session or attempt triggers its own sync (see sqlite-session-store.js and db.syncIfStale).
     const now = Date.now()
     if (now - lastSyncAt > 1_000) {
-      lastSyncAt = now
       try {
         db.sync()
+        lastSyncAt = Date.now()
       } catch (error) {
         console.error('Turso sync failed:', error.message)
-        // A replica broken mid-sync cannot recover by itself: drop it so the next request rebuilds it.
+        // A replica broken mid-sync cannot recover by itself: drop it and rebuild immediately so this request succeeds.
         if (/InvalidLocalState|metadata file/i.test(error.message)) {
           try { db.close() } catch { /* already unusable */ }
-          handler = null
           removeReplicaFiles()
+          handler = null
+          if (!retriedReplica) {
+            handler = buildHandler()
+            return handler(req, res, true)
+          }
+          res.statusCode = 503
+          res.setHeader('Content-Type', 'application/json')
+          res.end(JSON.stringify({ error: 'Database is recovering. Please try again in a moment.' }))
+          return undefined
         }
       }
     }

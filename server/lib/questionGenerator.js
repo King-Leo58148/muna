@@ -255,6 +255,13 @@ const isReasoningModel = (model) => /gpt-oss/i.test(model)
 // Qwen 3.x thinks before answering by default; on Groq that breaks JSON mode and spends tokens, so it is turned off.
 const isQwenThinkingModel = (model) => /qwen3/i.test(model)
 
+/** True when the provider says the request is too big for the model (long source text, many or huge images). */
+function isPayloadTooLarge(status, payload) {
+  if (status === 413) return true
+  if (status !== 400 && status !== 422) return false
+  return /too large|too long|too many (?:tokens|images)|context (?:length|window|exceeded)|exceeds|max_tokens.*exceed|image.*exceed|reduce the/i.test(payload?.error?.message || '')
+}
+
 /** True when the provider says the model is retired or unknown (Groq: 400 model_decommissioned, 404 model_not_found). */
 function isModelUnavailable(status, payload) {
   if (status === 404) return true
@@ -289,11 +296,18 @@ async function callProvider(config, { content, count, fetchImpl, timeoutMs }) {
     })
   } catch (error) {
     if (error.name === 'TimeoutError') throw fail('The AI took too long. Ask for fewer questions at a time.', 504)
+    // A very large diagram can push past a provider's payload cap; the next provider should still be tried.
+    if (/body size|payload too large|request entity|too large|request_too_large|413/i.test(error.message || '')) {
+      throw fail(`The diagrams are too large for ${config.label}. Remove some or use a smaller file.`, 413)
+    }
     throw fail(`Could not reach ${config.label}. Please try again.`, 502)
   }
   const payload = await response.json().catch(() => ({}))
   if (response.status === 401 || response.status === 403) {
     throw fail(`${config.label} rejected the API key. Check it in the server settings.`, 503)
+  }
+  if (isPayloadTooLarge(response.status, payload)) {
+    throw fail(`${config.label} could not take this request: the source text or the diagrams are too large. Remove a diagram or shorten the material.`, 413)
   }
   if (isModelUnavailable(response.status, payload)) {
     throw Object.assign(
@@ -302,7 +316,11 @@ async function callProvider(config, { content, count, fetchImpl, timeoutMs }) {
     )
   }
   if (response.status === 429) throw fail(`The free ${config.label} limit was reached. Wait a minute and try again.`, 429)
-  if (!response.ok) throw fail('The AI generator could not create questions right now. Please try again.', 502)
+  if (!response.ok) {
+    // Providers reject requests a model cannot serve (e.g. a non-vision model given a diagram);
+    // that is worth retrying elsewhere, not a dead end for the mentor.
+    throw fail(`The AI generator could not create questions right now. Please try again.`, 502)
+  }
   let parsed
   try {
     const content = payload.choices?.[0]?.message?.content || ''

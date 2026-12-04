@@ -106,6 +106,9 @@ export function registerLearnerAttemptRoutes(router, { db, checkLearnerAccess })
   router.post('/learner/assessments/:id/start', requireAuth, verifyCsrf, passwordLimiter, (req, res) => {
     const menteeId = typeof req.body?.menteeId === 'string' ? req.body.menteeId : ''
     const suppliedStartPassword = typeof req.body?.startPassword === 'string' ? req.body.startPassword.trim() : ''
+    if (db.isReplica) {
+      db.syncIfStale?.(250)
+    }
     const passwordRow = db.prepare('SELECT start_password_hash FROM assessments WHERE id = ?').get(req.params.id)
     // Compare outside the write transaction so hashing never holds the database lock.
     const startPasswordOk = !passwordRow?.start_password_hash
@@ -136,7 +139,8 @@ export function registerLearnerAttemptRoutes(router, { db, checkLearnerAccess })
         ORDER BY started_at DESC LIMIT 1
       `).get(req.params.id, menteeId)
       if (existingActive) {
-        if (!existingActive.expires_at || Date.now() < Date.parse(existingActive.expires_at)) {
+        const activeExpiresMs = existingActive.expires_at ? Date.parse(existingActive.expires_at) : NaN
+        if (!Number.isFinite(activeExpiresMs) || Date.now() < activeExpiresMs) {
           checkAttemptSession(db, req, { attempt: existingActive, assessment, mentee })
           return {
             statusCode: 200,
@@ -186,7 +190,7 @@ export function registerLearnerAttemptRoutes(router, { db, checkLearnerAccess })
       if (assessment.shuffle_options) {
         for (const row of questionRows) {
           const parsed = questionFromRow(row)
-          if (parsed.type === 'mcq' || parsed.type === 'multi_select') {
+          if ((parsed.type === 'mcq' || parsed.type === 'multi_select') && Array.isArray(parsed.options)) {
             optionOrders[parsed.id] = shuffleList(parsed.options)
           }
         }
@@ -194,13 +198,14 @@ export function registerLearnerAttemptRoutes(router, { db, checkLearnerAccess })
 
       const nowMs = Date.now()
       const startedAt = new Date(nowMs).toISOString()
+      const untilMs = assessment.available_until ? Date.parse(assessment.available_until) : NaN
       let expiresAt = null
       if (assessment.time_limit_minutes) {
         let endMs = nowMs + assessment.time_limit_minutes * 60 * 1000
-        if (assessment.available_until) endMs = Math.min(endMs, Date.parse(assessment.available_until))
+        if (Number.isFinite(untilMs)) endMs = Math.min(endMs, untilMs)
         expiresAt = new Date(endMs).toISOString()
-      } else if (assessment.available_until) {
-        expiresAt = assessment.available_until
+      } else if (Number.isFinite(untilMs)) {
+        expiresAt = new Date(untilMs).toISOString()
       }
 
       const attemptId = `AT-${randomUUID().slice(0, 8).toUpperCase()}`
@@ -245,6 +250,12 @@ export function registerLearnerAttemptRoutes(router, { db, checkLearnerAccess })
     })
   })
 
+  function ensureReplicaAttemptSynced(attemptId, menteeId) {
+    if (!db.isReplica) return
+    const exists = db.prepare('SELECT 1 FROM assessment_attempts WHERE id = ? AND mentee_id = ?').get(attemptId, menteeId)
+    if (!exists) db.syncIfStale?.(250)
+  }
+
   router.put('/learner/attempts/:attemptId/responses', requireAuth, verifyCsrf, (req, res) => {
     const menteeId = typeof req.body?.menteeId === 'string' ? req.body.menteeId : ''
     const answers = req.body?.answers
@@ -252,6 +263,7 @@ export function registerLearnerAttemptRoutes(router, { db, checkLearnerAccess })
       res.status(400).json({ error: 'Answers object is required.' })
       return
     }
+    ensureReplicaAttemptSynced(req.params.attemptId, menteeId)
     const saveTx = db.transaction(() => {
       const context = loadAttemptContext(req, req.params.attemptId, menteeId)
       if (context.error) return context
@@ -303,6 +315,7 @@ export function registerLearnerAttemptRoutes(router, { db, checkLearnerAccess })
       return
     }
 
+    ensureReplicaAttemptSynced(attemptId, menteeId)
     const submitTx = db.transaction(() => {
       const context = loadAttemptContext(req, attemptId, menteeId)
       if (context.error) return context
@@ -312,7 +325,8 @@ export function registerLearnerAttemptRoutes(router, { db, checkLearnerAccess })
       checkAttemptSession(db, req, { attempt, assessment, mentee })
 
       const nowMs = Date.now()
-      const expiresMs = attempt.expires_at ? Date.parse(attempt.expires_at) : null
+      const parsedExpiresMs = attempt.expires_at ? Date.parse(attempt.expires_at) : NaN
+      const expiresMs = Number.isFinite(parsedExpiresMs) ? parsedExpiresMs : null
       // After the deadline (plus grace) only the last server-acknowledged draft counts.
       const overdue = expiresMs !== null && nowMs > expiresMs + EXPIRY_GRACE_MS
       // A client may only claim auto-expiry when the deadline has genuinely arrived.
@@ -353,6 +367,7 @@ export function registerLearnerAttemptRoutes(router, { db, checkLearnerAccess })
       res.status(400).json({ error: 'Enter the exit password from your mentor.', field: 'exitPassword' })
       return
     }
+    ensureReplicaAttemptSynced(req.params.attemptId, menteeId)
     const preview = loadAttemptContext(req, req.params.attemptId, menteeId)
     if (preview.error) {
       sendError(res, preview)
@@ -371,7 +386,8 @@ export function registerLearnerAttemptRoutes(router, { db, checkLearnerAccess })
       if (context.error) return context
       const { attempt, assessment, mentee } = context
       if (attempt.status !== 'in_progress') return { statusCode: 409, error: 'This attempt has already been submitted.' }
-      const overdue = attempt.expires_at && Date.now() > Date.parse(attempt.expires_at) + EXPIRY_GRACE_MS
+      const exitExpiresMs = attempt.expires_at ? Date.parse(attempt.expires_at) : NaN
+      const overdue = Number.isFinite(exitExpiresMs) && Date.now() > exitExpiresMs + EXPIRY_GRACE_MS
       const answers = overdue
         ? parseJsonObject(attempt.draft_answers_json)
         : mergeDraftAnswers(db, { assessment, attempt, incoming }).answers

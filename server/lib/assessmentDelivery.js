@@ -72,7 +72,8 @@ export function getAttemptQuestionIds(db, assessmentId, attempt) {
     const parsedOrder = JSON.parse(attempt?.question_order_json || '[]')
     if (Array.isArray(parsedOrder) && parsedOrder.length > 0) {
       const known = new Set(baseIds)
-      return parsedOrder.filter((id) => known.has(id))
+      const deduped = [...new Set(parsedOrder.filter((id) => typeof id === 'string' && known.has(id)))]
+      if (deduped.length > 0) return deduped
     }
   } catch {
     // fall through to the authored order
@@ -113,6 +114,9 @@ export function mergeDraftAnswers(db, { assessment, attempt, incoming, requested
   const position = Number(requestedPosition)
   if (Number.isInteger(position) && position === furthest + 1 && position <= lastIndex) {
     const currentId = orderedIds[furthest]
+    if (!currentId) {
+      return { answers: merged, furthestPosition: furthest, error: 'This assessment has no questions.' }
+    }
     const questionRow = db.prepare('SELECT * FROM questions WHERE id = ?').get(currentId)
     const graded = questionRow ? gradeQuestionResponse(questionFromRow(questionRow), merged[currentId]) : { error: 'Question not found.' }
     if (graded.error) {
@@ -227,13 +231,15 @@ export function getOrderedLearnerQuestions(db, assessmentId, activeAttempt = nul
     try {
       const parsedOrder = JSON.parse(activeAttempt.question_order_json || '[]')
       if (Array.isArray(parsedOrder) && parsedOrder.length > 0) {
-        orderedIds = parsedOrder.filter((id) => byId.has(id))
+        const filtered = [...new Set(parsedOrder.filter((id) => typeof id === 'string' && byId.has(id)))]
+        if (filtered.length > 0) orderedIds = filtered
       }
     } catch {
       // ignore malformed json
     }
     try {
-      optionOrders = JSON.parse(activeAttempt.option_orders_json || '{}') || {}
+      const parsedOptions = JSON.parse(activeAttempt.option_orders_json || '{}')
+      optionOrders = parsedOptions && typeof parsedOptions === 'object' && !Array.isArray(parsedOptions) ? parsedOptions : {}
     } catch {
       optionOrders = {}
     }
@@ -244,7 +250,7 @@ export function getOrderedLearnerQuestions(db, assessmentId, activeAttempt = nul
   }
   return orderedIds.map((id) => {
     const q = { ...byId.get(id) }
-    if (Array.isArray(optionOrders[id]) && optionOrders[id].length === q.options.length) {
+    if (Array.isArray(optionOrders[id]) && Array.isArray(q.options) && optionOrders[id].length === q.options.length) {
       q.options = optionOrders[id]
     }
     return q
@@ -378,7 +384,8 @@ export function finalizeAttemptRecord(db, {
 
 export function expireOverdueAttemptIfNeeded(db, assessment, mentee, attempt) {
   if (!attempt || attempt.status !== 'in_progress' || !attempt.expires_at) return null
-  if (Date.now() < Date.parse(attempt.expires_at)) return null
+  const expiresMs = Date.parse(attempt.expires_at)
+  if (!Number.isFinite(expiresMs) || Date.now() < expiresMs) return null
   const draftAnswers = parseJsonObject(attempt.draft_answers_json)
   const tx = db.transaction(() => finalizeAttemptRecord(db, {
     assessment,
@@ -435,11 +442,12 @@ export function isStrikeEvent(assessment, eventType) {
 export function registerStrike(db, { attempt, assessment, mentee, eventType, now = new Date().toISOString() }) {
   const maxViolations = assessment.max_violations || 3
   const fresh = db.prepare('SELECT violation_count, last_violation_at FROM assessment_attempts WHERE id = ?').get(attempt.id)
-  const lastMs = fresh.last_violation_at ? Date.parse(fresh.last_violation_at) : 0
+  const currentCount = Number(fresh?.violation_count) || 0
+  const lastMs = fresh?.last_violation_at ? Date.parse(fresh.last_violation_at) : 0
   if (lastMs && Date.parse(now) - lastMs < STRIKE_COOLDOWN_MS) {
-    return { counted: false, violations: fresh.violation_count, maxViolations, terminated: false }
+    return { counted: false, violations: currentCount, maxViolations, terminated: false }
   }
-  const violations = fresh.violation_count + 1
+  const violations = currentCount + 1
   db.prepare('UPDATE assessment_attempts SET violation_count = ?, last_violation_at = ? WHERE id = ?').run(violations, now, attempt.id)
   recordSecurityEvent(db, {
     attempt,
@@ -484,7 +492,8 @@ export function buildAttemptReview(db, assessment, attemptId, { showResults, rev
   const answerRow = db.prepare('SELECT items_json FROM answers WHERE attempt_id = ? ORDER BY submitted_at DESC LIMIT 1').get(attemptId)
   let items
   try {
-    items = JSON.parse(answerRow?.items_json || '[]')
+    const parsed = JSON.parse(answerRow?.items_json || '[]')
+    items = Array.isArray(parsed) ? parsed : []
   } catch {
     items = []
   }
@@ -499,7 +508,7 @@ export function buildAttemptReview(db, assessment, attemptId, { showResults, rev
         : earned > 0
           ? 'partial'
           : 'incorrect'
-    const row = revealAnswers ? questionStmt.get(item.questionId) : null
+    const row = revealAnswers && item?.questionId ? questionStmt.get(item.questionId) : null
     return {
       questionId: item.questionId,
       type: item.type,

@@ -22,7 +22,8 @@ export class SQLiteSessionStore extends session.Store {
       if (!row && this.db.isReplica && Date.now() - (this.lastMissSync || 0) > 500) {
         this.lastMissSync = Date.now()
         try {
-          this.db.sync()
+          if (typeof this.db.syncIfStale === 'function') this.db.syncIfStale(250)
+          else this.db.sync()
           row = this.getStatement.get(sid)
         } catch {
           // Leave it as a miss; the client signs in again.

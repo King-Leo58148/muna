@@ -31,7 +31,8 @@ export default function LearnerRunner({
       className={`learner-runner ${lockdown ? 'learner-runner-lockdown' : ''}`}
       onSubmit={(event) => {
         event.preventDefault()
-        onSubmit()
+        if (sequential && !onLastQuestion) onAdvance()
+        else onSubmit()
       }}
     >
       <div className="runner-status-bar">
@@ -105,7 +106,7 @@ export default function LearnerRunner({
               </a>
             )}
 
-            {(type === 'mcq' || type === 'true_false') && question.options.map((option) => (
+            {(type === 'mcq' || type === 'true_false') && (question.options || []).map((option) => (
               <label key={option}>
                 <input
                   type="radio"
@@ -117,7 +118,7 @@ export default function LearnerRunner({
               </label>
             ))}
 
-            {type === 'multi_select' && question.options.map((option) => {
+            {type === 'multi_select' && (question.options || []).map((option) => {
               const selectedList = Array.isArray(answers[question.id]) ? answers[question.id] : []
               return (
                 <label key={option}>
@@ -137,7 +138,7 @@ export default function LearnerRunner({
                 className="learner-text-input"
                 maxLength={1000}
                 placeholder="Type your answer..."
-                value={answers[question.id] || ''}
+                value={typeof answers[question.id] === 'string' ? answers[question.id] : ''}
                 onChange={(event) => setAnswers((current) => ({ ...current, [question.id]: event.target.value }))}
               />
             )}
@@ -148,11 +149,14 @@ export default function LearnerRunner({
                   rows={5}
                   maxLength={20000}
                   placeholder="Write your response..."
-                  value={answers[question.id] || ''}
+                  value={typeof answers[question.id] === 'string' ? answers[question.id] : ''}
                   onChange={(event) => setAnswers((current) => ({ ...current, [question.id]: event.target.value }))}
                 />
                 <small className="learner-word-count">
-                  {(answers[question.id] || '').trim() ? (answers[question.id] || '').trim().split(/\s+/).length : 0} words
+                  {(typeof answers[question.id] === 'string' ? answers[question.id] : '').trim()
+                    ? answers[question.id].trim().split(/\s+/).length
+                    : 0}{' '}
+                  words
                 </small>
               </div>
             )}

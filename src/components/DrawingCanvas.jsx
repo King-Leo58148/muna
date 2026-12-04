@@ -104,6 +104,7 @@ export default function DrawingCanvas({
 
   const getPoint = (e) => {
     const rect = canvasRef.current.getBoundingClientRect()
+    if (!rect.width || !rect.height) return { x: 0, y: 0 }
     const clamp = (n) => Math.max(0, Math.min(1, n))
     return {
       x: clamp((e.clientX - rect.left) / rect.width),

@@ -56,12 +56,23 @@ export function createApp({
   const router = express.Router()
   ensureWorkspaceBootstrap(db, { orgName, orgSlug })
 
+  // A whole class often shares one school IP address, so the per-IP ceiling is generous and only stops floods.
+  // Password guessing is stopped per account instead, by loginLimiter (failed attempts only).
   const authLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    limit: 10,
+    limit: 300,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     message: { error: 'Too many authentication attempts. Try again in 15 minutes.' },
+  })
+  const loginLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 10,
+    skipSuccessfulRequests: true,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    keyGenerator: (req) => `login:${String(req.body?.email || '').trim().toLowerCase().slice(0, 254)}`,
+    message: { error: 'Too many failed sign-in attempts for this account. Try again in 15 minutes, or reset your password.' },
   })
   const inviteLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
@@ -112,10 +123,15 @@ export function createApp({
     res.set('Cache-Control', 'no-store').json({ ok: true })
   })
   const jsonBody = express.json({ limit: '512kb' })
+  const learnerBody = express.json({ limit: '2mb' }) // 250-question answer maps and vector drawings stay under Vercel's 4.5 MB cap
   const imageBody = express.json({ limit: '3mb' }) // question images arrive as base64 data URLs
   // Question images and AI requests carrying slide diagrams arrive as base64 data URLs.
   const largeBodyPaths = new Set(['/api/question-images', '/api/questions/generate'])
-  app.use((req, res, next) => (largeBodyPaths.has(req.path) ? imageBody : jsonBody)(req, res, next))
+  app.use((req, res, next) => {
+    if (largeBodyPaths.has(req.path)) return imageBody(req, res, next)
+    if (req.path.startsWith('/api/learner/')) return learnerBody(req, res, next)
+    return jsonBody(req, res, next)
+  })
   app.use(session({
     name: 'muna.sid',
     secret: sessionSecret,
@@ -147,6 +163,7 @@ export function createApp({
     orgName,
     orgSlug,
     authLimiter,
+    loginLimiter,
     onVerificationEmail,
     onPasswordResetEmail,
     oauth,

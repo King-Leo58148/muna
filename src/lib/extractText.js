@@ -8,7 +8,11 @@ const MAX_FILE_BYTES = 25 * 1024 * 1024
 /** Diagrams sent to the AI per file. Each costs input tokens, so only the clearest few are kept. */
 export const MAX_FIGURES = 8
 /** Longest side of a captured diagram: readable labels and values, at a fraction of full-size token cost. */
-const FIGURE_MAX_PX = 1000
+const FIGURE_MAX_PX = 768
+/** Vision APIs reject tiny images; a capture below this is upscaled before sending. */
+const FIGURE_MIN_PX = 96
+/** JPEG quality: 0.72 keeps 25 MB of slides inside a few hundred KB per diagram. */
+const FIGURE_JPEG_QUALITY = 0.72
 const MAX_PDF_PAGES_SCANNED = 80
 
 /** Minimal ZIP reader (DOCX/PPTX are ZIP files) using the browser's built-in DecompressionStream. */
@@ -54,17 +58,19 @@ function xmlText(xml, paragraphTag) {
     .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&')
 }
 
-/** Shrink a canvas or bitmap to a JPEG data URL no larger than FIGURE_MAX_PX on its longest side. */
+/** Shrink a canvas or bitmap to a JPEG data URL no larger than FIGURE_MAX_PX on its longest side.
+ * Vision APIs (Groq and friends) reject anything under 32 px per side, so tiny captures are upscaled too. */
 function toJpeg(source, width, height) {
-  const scale = Math.min(1, FIGURE_MAX_PX / Math.max(width, height))
+  const size = Math.max(width, height) || 1
+  const scale = Math.min(FIGURE_MAX_PX / size, Math.max(1, FIGURE_MIN_PX / size))
   const canvas = document.createElement('canvas')
-  canvas.width = Math.max(1, Math.round(width * scale))
-  canvas.height = Math.max(1, Math.round(height * scale))
+  canvas.width = Math.max(FIGURE_MIN_PX, Math.round(width * scale))
+  canvas.height = Math.max(FIGURE_MIN_PX, Math.round(height * scale))
   const context = canvas.getContext('2d')
   context.fillStyle = '#fff' // transparent PNG diagrams would otherwise turn black
   context.fillRect(0, 0, canvas.width, canvas.height)
   context.drawImage(source, 0, 0, canvas.width, canvas.height)
-  return canvas.toDataURL('image/jpeg', 0.72)
+  return canvas.toDataURL('image/jpeg', FIGURE_JPEG_QUALITY)
 }
 
 /** Bounds of the non-white content of a canvas, with a small margin, so a diagram fills the captured image. */

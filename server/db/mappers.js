@@ -1,7 +1,13 @@
 function parseJson(value, fallback) {
   if (!value) return fallback
   try {
-    return JSON.parse(value)
+    const parsed = JSON.parse(value)
+    if (parsed === null || parsed === undefined) return fallback
+    if (Array.isArray(fallback)) return Array.isArray(parsed) ? parsed : fallback
+    if (fallback && typeof fallback === 'object') {
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : fallback
+    }
+    return parsed
   } catch {
     return fallback
   }
