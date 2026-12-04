@@ -254,24 +254,28 @@ export function registerAuthRoutes(router, {
     res.json({ ok: true, emailVerified: true })
   })
 
-  router.post('/auth/resend-verification', requireAuth, authLimiter, verifyCsrf, async (req, res) => {
-    const userId = req.session.user?.id
-    const user = userId ? db.prepare('SELECT * FROM users WHERE id = ?').get(userId) : null
-    if (!user) {
-      res.status(404).json({ error: 'User account not found.' })
-      return
+  router.post('/auth/resend-verification', requireAuth, authLimiter, verifyCsrf, async (req, res, next) => {
+    try {
+      const userId = req.session.user?.id
+      const user = userId ? db.prepare('SELECT * FROM users WHERE id = ?').get(userId) : null
+      if (!user) {
+        res.status(404).json({ error: 'User account not found.' })
+        return
+      }
+      if (user.email_verified_at) {
+        res.json({ ok: true, alreadyVerified: true })
+        return
+      }
+      const verificationToken = createVerificationTokenForUser(db, user.id)
+      const emailSent = await sendVerificationEmail({ email: user.email, name: user.name, token: verificationToken })
+      if (strictEmail && !emailSent) {
+        res.status(503).json({ error: 'Could not send the verification email. Try again later.' })
+        return
+      }
+      res.json(strictEmail ? { ok: true } : { ok: true, verificationToken })
+    } catch (error) {
+      next(error)
     }
-    if (user.email_verified_at) {
-      res.json({ ok: true, alreadyVerified: true })
-      return
-    }
-    const verificationToken = createVerificationTokenForUser(db, user.id)
-    const emailSent = await sendVerificationEmail({ email: user.email, name: user.name, token: verificationToken })
-    if (strictEmail && !emailSent) {
-      res.status(503).json({ error: 'Could not send the verification email. Try again later.' })
-      return
-    }
-    res.json(strictEmail ? { ok: true } : { ok: true, verificationToken })
   })
 
   // Always answers the same way, so the form never reveals which emails have accounts.

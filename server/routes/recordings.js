@@ -109,7 +109,8 @@ export function registerRecordingReviewRoutes(router, { db, recordingStore }) {
     `).get(req.params.attemptId, req.org.id)
   }
 
-  router.get('/attempts/:attemptId/recording/meta', async (req, res) => {
+  router.get('/attempts/:attemptId/recording/meta', async (req, res, next) => {
+    try {
     const attempt = findAttempt(req)
     if (!attempt) {
       res.status(404).json({ error: 'Attempt not found.' })
@@ -129,9 +130,11 @@ export function registerRecordingReviewRoutes(router, { db, recordingStore }) {
       bytes: chunks.reduce((sum, chunk) => sum + chunk.size, 0),
       segments: segmentsIn(chunks),
     })
+    } catch (error) { next(error) }
   })
 
-  router.get('/attempts/:attemptId/recording', async (req, res) => {
+  router.get('/attempts/:attemptId/recording', async (req, res, next) => {
+    try {
     const attempt = findAttempt(req)
     if (!attempt) {
       res.status(404).json({ error: 'Attempt not found.' })
@@ -194,5 +197,6 @@ export function registerRecordingReviewRoutes(router, { db, recordingStore }) {
       if (res.headersSent) res.destroy(error)
       else res.status(503).type('json').json({ error: 'The recording storage could not be reached. Try again shortly.' })
     }
+    } catch (error) { next(error) }
   })
 }
