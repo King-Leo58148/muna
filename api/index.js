@@ -6,6 +6,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { createApp } from '../server/app.js'
 import { createDatabase } from '../server/db.js'
+import { DATABASE_RETRY_SECONDS, DATABASE_UNAVAILABLE_MESSAGE, isDatabaseAccessBlocked } from '../server/lib/databaseAvailability.js'
 import { createVerificationEmailSender } from '../server/lib/verificationEmail.js'
 import { createMailerFromEnv } from '../server/lib/mailer.js'
 import { sweepOverdueAttempts } from '../server/lib/assessmentDelivery.js'
@@ -51,10 +52,12 @@ function removeReplicaFiles() {
   }
 }
 
-function sendJsonError(res, statusCode, message) {
+function sendJsonError(res, statusCode, message, retryAfter) {
   if (res.headersSent) return
   res.statusCode = statusCode
   res.setHeader('Content-Type', 'application/json')
+  res.setHeader('Cache-Control', 'no-store')
+  if (retryAfter) res.setHeader('Retry-After', String(retryAfter))
   res.end(JSON.stringify({ error: message }))
 }
 
@@ -69,6 +72,7 @@ function openReplica(env) {
   try {
     return open()
   } catch (error) {
+    if (!REPLICA_CORRUPT_RE.test(error?.message || '')) throw error
     console.error('Turso replica unusable, rebuilding it:', error.message)
     removeReplicaFiles()
     return open()
@@ -88,10 +92,6 @@ function buildHandler() {
   const db = local
     ? createDatabase(env.TURSO_DATABASE_URL.slice(5), { seed: false })
     : openReplica(env)
-  if (local) {
-    db.sync = () => {}
-    db.syncIfStale = () => false
-  }
 
   const emailConfigured = Boolean(env.SMTP_URL && env.SMTP_FROM && env.APP_ORIGIN)
   const mailer = createMailerFromEnv(env)
@@ -118,39 +118,29 @@ function buildHandler() {
   })
 
   let lastSweep = 0
-  let lastSyncAt = Date.now()
   return function handleRequest(req, res, retriedReplica = false) {
     const resetReplica = () => {
       try { db.close() } catch { /* already unusable */ }
       removeReplicaFiles()
       handler = null
     }
-    // Pull other instances' writes (sessions, attempts, …). db.sync() blocks every request on this instance, so
-    // syncing on each request queued a busy quiz into 30 s timeouts; once a second keeps reads fresh enough, and a
-    // missing session or attempt triggers its own sync (see sqlite-session-store.js and db.syncIfStale).
-    const now = Date.now()
-    if (now - lastSyncAt > 1_000) {
-      try {
-        db.sync()
-        lastSyncAt = Date.now()
-      } catch (error) {
-        console.error('Turso sync failed:', error.message)
-        // A replica broken mid-sync cannot recover by itself: drop it and rebuild immediately so this request succeeds.
-        if (REPLICA_CORRUPT_RE.test(error.message)) {
-          resetReplica()
-          if (!retriedReplica) {
-            handler = buildHandler()
-            return handler(req, res, true)
-          }
-          sendJsonError(res, 503, 'Database is recovering. Please try again in a moment.')
-          return undefined
-        }
+    // Share the sync throttle with session and attempt lookups on this instance.
+    try {
+      db.syncIfStale(5_000)
+    } catch (error) {
+      if (!REPLICA_CORRUPT_RE.test(error.message)) throw error
+      resetReplica()
+      if (retriedReplica) {
+        sendJsonError(res, 503, DATABASE_UNAVAILABLE_MESSAGE, DATABASE_RETRY_SECONDS)
+        return undefined
       }
+      handler = buildHandler()
+      return handler(req, res, true)
     }
-    // Serverless has no background timer, so finalize overdue attempts at most every 30 s on traffic.
+    // Serverless has no background timer, so finalize a small batch of overdue attempts at most every 30 s on traffic.
     if (Date.now() - lastSweep > 30_000) {
       lastSweep = Date.now()
-      try { sweepOverdueAttempts(db) } catch (error) { console.error('Overdue sweep failed:', error.message) }
+      try { sweepOverdueAttempts(db, Date.now(), { limit: 15 }) } catch (error) { console.error('Overdue sweep failed:', error.message) }
     }
     try {
       return app(req, res)
@@ -170,11 +160,23 @@ function buildHandler() {
 }
 
 let handler
+let databaseBlockedUntil = 0
 export default function muna(req, res) {
+  const retryAfter = Math.ceil((databaseBlockedUntil - Date.now()) / 1000)
+  if (retryAfter > 0) {
+    sendJsonError(res, 503, DATABASE_UNAVAILABLE_MESSAGE, retryAfter)
+    return undefined
+  }
   try {
     handler ||= buildHandler()
     return handler(req, res)
   } catch (error) {
+    if (isDatabaseAccessBlocked(error)) {
+      console.error('Turso denied database access:', error.message)
+      databaseBlockedUntil = Date.now() + DATABASE_RETRY_SECONDS * 1000
+      sendJsonError(res, 503, DATABASE_UNAVAILABLE_MESSAGE, DATABASE_RETRY_SECONDS)
+      return undefined
+    }
     console.error('Server initialization failed:', error)
     handler = null
     if (REPLICA_CORRUPT_RE.test(error?.message || '')) {

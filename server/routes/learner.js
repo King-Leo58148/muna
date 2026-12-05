@@ -15,7 +15,7 @@ import { registerLearnerAttemptRoutes } from './learnerAttempts.js'
 export function registerLearnerRoutes(router, { db, checkLearnerAccess }) {
   router.get('/learner/me', requireAuth, (req, res) => {
     const email = req.session.user.email.toLowerCase()
-    const rows = db.prepare(`
+    const queryMentees = () => db.prepare(`
       SELECT m.id, m.name, m.email, m.organisation_id AS organisationId, o.name AS organisationName, o.slug AS organisationSlug
       FROM mentees m
       JOIN organisations o ON o.id = m.organisation_id
@@ -23,11 +23,20 @@ export function registerLearnerRoutes(router, { db, checkLearnerAccess }) {
       WHERE lower(m.email) = ? AND mem.status = 'Active'
       ORDER BY o.name ASC
     `).all(req.session.user.id, email)
+    let rows = queryMentees()
+    if (rows.length === 0 && db.isReplica) {
+      db.syncIfStale?.(250)
+      rows = queryMentees()
+    }
     res.json({ user: req.session.user, mentees: rows })
   })
 
   router.get('/learner/assessments/:menteeId', requireAuth, (req, res) => {
-    const mentee = db.prepare('SELECT * FROM mentees WHERE id = ?').get(req.params.menteeId)
+    let mentee = db.prepare('SELECT * FROM mentees WHERE id = ?').get(req.params.menteeId)
+    if (!mentee && db.isReplica) {
+      db.syncIfStale?.(250)
+      mentee = db.prepare('SELECT * FROM mentees WHERE id = ?').get(req.params.menteeId)
+    }
     if (!mentee) {
       res.status(404).json({ error: 'Mentee not found.' })
       return
@@ -45,34 +54,36 @@ export function registerLearnerRoutes(router, { db, checkLearnerAccess }) {
       ORDER BY a.created_at DESC
     `).all(req.params.menteeId, mentee.organisation_id || 'ORG-DEFAULT')
 
+    const activeAttemptStmt = db.prepare(`
+      SELECT * FROM assessment_attempts
+      WHERE assessment_id = ? AND mentee_id = ? AND status = 'in_progress'
+      ORDER BY started_at DESC LIMIT 1
+    `)
+    const latestSubmittedStmt = db.prepare(`
+      SELECT * FROM assessment_attempts
+      WHERE assessment_id = ? AND mentee_id = ? AND status != 'in_progress'
+      ORDER BY submitted_at DESC LIMIT 1
+    `)
+    const attemptCountStmt = db.prepare(`
+      SELECT COUNT(*) AS count FROM assessment_attempts
+      WHERE assessment_id = ? AND mentee_id = ?
+    `)
+    const questionCountStmt = db.prepare('SELECT COUNT(*) AS count FROM assessment_questions WHERE assessment_id = ?')
+
     res.json({
       // Staff can preview a mentee's assessments but only the mentee can take them.
       canAttempt: Boolean(access.isSelf),
       assessments: rows.map((row) => {
-        const inProgress = db.prepare(`
-          SELECT * FROM assessment_attempts
-          WHERE assessment_id = ? AND mentee_id = ? AND status = 'in_progress'
-          ORDER BY started_at DESC LIMIT 1
-        `).get(row.id, req.params.menteeId)
-        if (inProgress) {
-          expireOverdueAttemptIfNeeded(db, row, mentee, inProgress)
+        let activeAttemptRow = activeAttemptStmt.get(row.id, req.params.menteeId) || null
+        if (activeAttemptRow && expireOverdueAttemptIfNeeded(db, row, mentee, activeAttemptRow)) {
+          activeAttemptRow = null
         }
-        const activeAttemptRow = db.prepare(`
-          SELECT * FROM assessment_attempts
-          WHERE assessment_id = ? AND mentee_id = ? AND status = 'in_progress'
-          ORDER BY started_at DESC LIMIT 1
-        `).get(row.id, req.params.menteeId)
-        const latestRow = db.prepare(`
-          SELECT * FROM assessment_attempts
-          WHERE assessment_id = ? AND mentee_id = ? AND status != 'in_progress'
-          ORDER BY submitted_at DESC LIMIT 1
-        `).get(row.id, req.params.menteeId)
-        const attemptCount = db.prepare(`
-          SELECT COUNT(*) AS count FROM assessment_attempts
-          WHERE assessment_id = ? AND mentee_id = ?
-        `).get(row.id, req.params.menteeId).count
+        const latestRow = latestSubmittedStmt.get(row.id, req.params.menteeId)
+        const attemptCount = (activeAttemptRow || latestRow)
+          ? attemptCountStmt.get(row.id, req.params.menteeId).count
+          : 0
         const allowance = getAttemptAllowance(db, row, req.params.menteeId)
-        const questionCount = db.prepare('SELECT COUNT(*) AS count FROM assessment_questions WHERE assessment_id = ?').get(row.id).count
+        const questionCount = questionCountStmt.get(row.id).count
         const showResults = resultsAreVisible(row)
         return {
           id: row.id,

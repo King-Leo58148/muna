@@ -99,6 +99,8 @@ export default function AdminDashboard({ orgSlug = '' }) {
     removeMember: ws.removeMember,
     createInvitation: ws.createInvitation,
     revokeInvitation: ws.revokeInvitation,
+    rotateWorkspaceJoinCode: ws.rotateWorkspaceJoinCode,
+    toggleWorkspaceJoin: ws.toggleWorkspaceJoin,
   }
 
   const badges = { answers: ws.pendingAnswers, flags: ws.unresolvedFlags, invites: ws.activeInvites }
@@ -111,7 +113,8 @@ export default function AdminDashboard({ orgSlug = '' }) {
       <main className="admin-auth-screen">
         <div className="admin-auth-card admin-auth-loading">
           <Brand />
-          <strong>{ws.connectionLost ? 'Connection lost — retrying…' : 'Loading Muna workspace…'}</strong>
+          <strong>{ws.connectionLost ? 'Reconnecting to Muna…' : 'Loading Muna workspace…'}</strong>
+          {ws.apiError && <p role="status">{ws.apiError}</p>}
           {ws.connectionLost && (
             <button type="button" className="button button-secondary" onClick={ws.retryConnection}>
               Retry now
@@ -192,7 +195,7 @@ export default function AdminDashboard({ orgSlug = '' }) {
           <div className="reconnect-banner" role="status">
             <span className="reconnect-banner-copy">
               <Icon name="alert" size={15} />
-              <span>Internet connection lost — keeping your workspace open and re-attempting automatically…</span>
+              <span>Reconnecting to Muna. Your workspace will stay open.</span>
             </span>
             <button type="button" className="button button-secondary button-sm" onClick={ws.retryConnection}>
               Retry now

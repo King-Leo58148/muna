@@ -196,9 +196,9 @@ export function registerAuthRoutes(router, {
           VALUES (?, ?, ?, ?, NULL, ?)
         `).run(userId, email, name, passwordHash, now)
         db.prepare(`
-          INSERT INTO organisations (id, slug, name, created_at)
-          VALUES (?, ?, ?, ?)
-        `).run(orgId, slug, organisationName, now)
+          INSERT INTO organisations (id, slug, name, join_code, allow_workspace_join, created_at)
+          VALUES (?, ?, ?, ?, 1, ?)
+        `).run(orgId, slug, organisationName, orgId, now)
         db.prepare(`
           INSERT INTO memberships (id, user_id, organisation_id, role, status, joined_at)
           VALUES (?, ?, ?, 'Owner', 'Active', ?)

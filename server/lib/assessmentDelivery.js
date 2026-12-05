@@ -403,12 +403,13 @@ export function expireOverdueAttemptIfNeeded(db, assessment, mentee, attempt) {
  * Finalize every in-progress attempt whose deadline has passed, using its last server-saved draft.
  * Runs on a timer so mentor reports never show stale "in progress" attempts for learners who walked away.
  */
-export function sweepOverdueAttempts(db, nowMs = Date.now()) {
+export function sweepOverdueAttempts(db, nowMs = Date.now(), { limit = 200 } = {}) {
+  const safeLimit = Math.max(1, Math.min(200, Math.floor(Number(limit) || 200)))
   const overdue = db.prepare(`
     SELECT * FROM assessment_attempts
     WHERE status = 'in_progress' AND expires_at IS NOT NULL AND expires_at != '' AND expires_at <= ?
-    LIMIT 200
-  `).all(new Date(nowMs).toISOString())
+    LIMIT ?
+  `).all(new Date(nowMs).toISOString(), safeLimit)
   let finalized = 0
   for (const attempt of overdue) {
     const assessment = db.prepare('SELECT * FROM assessments WHERE id = ?').get(attempt.assessment_id)

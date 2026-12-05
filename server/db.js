@@ -15,6 +15,22 @@ function pauseSync(ms) {
   }
 }
 
+export function runWithBusyRetry(db, fn) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return fn()
+    } catch (error) {
+      if (attempt < 6 && isBusyError(error) && !db?.inTransaction) {
+        // Jittered backoff up to ~700ms so 50+ simultaneous exam writes serialize cleanly without stampeding.
+        const delayMs = 25 * (attempt + 1) + Math.floor(Math.random() * 25)
+        pauseSync(delayMs)
+        continue
+      }
+      throw error
+    }
+  }
+}
+
 function safeRollback(db, sql = 'ROLLBACK') {
   try {
     if (sql !== 'ROLLBACK' || db.inTransaction) db.exec(sql)
@@ -25,17 +41,20 @@ function safeRollback(db, sql = 'ROLLBACK') {
 
 /**
  * Work around libsql treating a single `null` argument as a named-parameter object
- * (`typeof null === 'object'`), which otherwise throws `TypeError: failed to downcast any to object`.
+ * (`typeof null === 'object'`), which otherwise throws `TypeError: failed to downcast any to object`,
+ * and automatically retry transient SQLITE_BUSY contention outside transactions.
  */
 function wrapNullSafeStatements(db) {
   const originalPrepare = db.prepare.bind(db)
   const normalizeArgs = (args) => (args.length === 1 && args[0] === null ? [[null]] : args)
   db.prepare = (sql) => {
     const stmt = originalPrepare(sql)
-    for (const method of ['get', 'run', 'all', 'iterate']) {
+    for (const method of ['get', 'run', 'all']) {
       const original = stmt[method].bind(stmt)
-      stmt[method] = (...args) => original(...normalizeArgs(args))
+      stmt[method] = (...args) => runWithBusyRetry(db, () => original(...normalizeArgs(args)))
     }
+    const originalIterate = stmt.iterate.bind(stmt)
+    stmt.iterate = (...args) => originalIterate(...normalizeArgs(args))
     return stmt
   }
   return db
@@ -80,17 +99,7 @@ function enableNestedTransactions(db) {
   }
   const wrap = (fn, mode) => (...args) => {
     if (depth > 0) return runOnce(fn, mode, args)
-    for (let attempt = 0; ; attempt += 1) {
-      try {
-        return runOnce(fn, mode, args)
-      } catch (error) {
-        if (attempt < 2 && isBusyError(error) && !db.inTransaction) {
-          pauseSync(20 * (attempt + 1))
-          continue
-        }
-        throw error
-      }
-    }
+    return runWithBusyRetry(db, () => runOnce(fn, mode, args))
   }
   db.transaction = (fn) => Object.assign(wrap(fn, ''), {
     deferred: wrap(fn, 'DEFERRED'),
@@ -111,35 +120,47 @@ export function createDatabase(filename, { seed = true, syncUrl, authToken } = {
   )
   db.isReplica = Boolean(syncUrl)
   db.syncIfStale = (() => {
-    let lastAttempt = 0
+    let lastAttempt = Date.now()
+    let syncError = null
     return (minIntervalMs = 250) => {
       if (!db.isReplica || db.inTransaction) return false
       const now = Date.now()
-      if (now - lastAttempt < minIntervalMs) return false
+      if (now - lastAttempt < minIntervalMs) {
+        if (syncError) throw syncError
+        return false
+      }
       try {
         db.sync()
-        lastAttempt = Date.now()
+        syncError = null
         return true
-      } catch {
-        return false
+      } catch (error) {
+        syncError = error
+        throw error
+      } finally {
+        lastAttempt = Date.now()
       }
     }
   })()
-  if (syncUrl) db.sync()
-  db.pragma('foreign_keys = ON')
   try {
-    db.pragma('busy_timeout = 5000')
-  } catch {
-    // Remote connections may ignore busy_timeout pragma.
-  }
-  if (!syncUrl && filename !== ':memory:') {
-    db.pragma('journal_mode = WAL')
-  }
+    if (syncUrl) db.sync()
+    db.pragma('foreign_keys = ON')
+    try {
+      db.pragma('busy_timeout = 5000')
+    } catch {
+      // Remote connections may ignore busy_timeout pragma.
+    }
+    if (!syncUrl && filename !== ':memory:') {
+      db.pragma('journal_mode = WAL')
+    }
 
-  applySchema(db)
-  runMigrations(db)
-  if (seed) seedDefaultData(db)
-  if (syncUrl) db.sync()
+    applySchema(db)
+    runMigrations(db)
+    if (seed) seedDefaultData(db)
+    if (syncUrl) db.sync()
+  } catch (error) {
+    try { db.close() } catch { /* preserve initialization error */ }
+    throw error
+  }
 
   return db
 }

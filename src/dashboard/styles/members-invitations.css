@@ -168,3 +168,78 @@
 
 .invite-email-ok { display: block; margin-top: 6px; color: var(--support); font-weight: 600; }
 .invite-email-failed { display: block; margin-top: 6px; color: var(--danger); font-weight: 600; }
+
+.workspace-join-panel {
+  padding: 16px 18px;
+  margin-bottom: 16px;
+}
+
+.workspace-join-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.workspace-join-body p {
+  margin: 4px 0 0;
+  color: #6b6e82;
+  font-size: 13px;
+}
+
+.workspace-join-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.workspace-join-heading h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.workspace-join-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.workspace-join-code {
+  padding: 7px 11px;
+  border: 1px solid #d9d6fa;
+  border-radius: 7px;
+  background: #f5f4ff;
+  color: #463fc4;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+}
+
+.overview-org-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.workspace-id-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid #e1dff8;
+  border-radius: 999px;
+  background: #f6f5ff;
+  color: #554dd1;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.workspace-id-pill:hover {
+  background: #eceaff;
+}

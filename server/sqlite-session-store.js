@@ -1,6 +1,11 @@
 import session from 'express-session'
+import { runWithBusyRetry } from './db.js'
 
 const DEFAULT_SESSION_TTL_MS = 8 * 60 * 60 * 1000
+// Only persist sliding-expiration touch writes when expiry advances by more than 30 minutes,
+// preventing every static asset or learner API poll from issuing a DB write under 50+ concurrent students.
+const TOUCH_WRITE_THRESHOLD_MS = 30 * 60 * 1000
+const MAX_CACHED_EXPIRIES = 5000
 
 function resolveCookieExpiry(sessionData) {
   const expires = sessionData?.cookie?.expires
@@ -12,30 +17,13 @@ function resolveCookieExpiry(sessionData) {
   return Date.now() + (Number.isFinite(maxAge) && maxAge > 0 ? maxAge : DEFAULT_SESSION_TTL_MS)
 }
 
-function runWithBusyRetry(fn) {
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      return fn()
-    } catch (error) {
-      const busy = error?.code === 'SQLITE_BUSY' || /database is locked|SQLITE_BUSY/i.test(error?.message || '')
-      if (attempt < 2 && busy) {
-        try {
-          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20 * (attempt + 1))
-        } catch {
-          // Ignore wait restriction and retry immediately.
-        }
-        continue
-      }
-      throw error
-    }
-  }
-}
-
 export class SQLiteSessionStore extends session.Store {
   constructor(db) {
     super()
     this.db = db
+    this.touchedExpiries = new Map()
     this.getStatement = db.prepare('SELECT data, expires FROM sessions WHERE sid = ?')
+    this.expiryStatement = db.prepare('SELECT expires FROM sessions WHERE sid = ?')
     this.setStatement = db.prepare(`
       INSERT INTO sessions (sid, data, expires) VALUES (?, ?, ?)
       ON CONFLICT(sid) DO UPDATE SET data = excluded.data, expires = excluded.expires
@@ -51,6 +39,14 @@ export class SQLiteSessionStore extends session.Store {
     }
   }
 
+  rememberExpiry(sid, expires) {
+    if (!Number.isFinite(expires)) return
+    if (this.touchedExpiries.size >= MAX_CACHED_EXPIRIES && !this.touchedExpiries.has(sid)) {
+      this.touchedExpiries.delete(this.touchedExpiries.keys().next().value)
+    }
+    this.touchedExpiries.set(sid, expires)
+  }
+
   get(sid, callback) {
     try {
       let row = this.getStatement.get(sid)
@@ -58,24 +54,22 @@ export class SQLiteSessionStore extends session.Store {
       // Throttled, so made-up session cookies cannot force a blocking sync on every request.
       if (!row && this.db.isReplica && Date.now() - (this.lastMissSync || 0) > 500) {
         this.lastMissSync = Date.now()
-        try {
-          if (typeof this.db.syncIfStale === 'function') this.db.syncIfStale(250)
-          else this.db.sync()
-          row = this.getStatement.get(sid)
-        } catch {
-          // Leave it as a miss; the client signs in again.
-        }
+        this.db.syncIfStale(250)
+        row = this.getStatement.get(sid)
       }
       if (!row || row.expires <= Date.now()) {
+        this.touchedExpiries.delete(sid)
         if (row) {
           try { this.deleteStatement.run(sid) } catch { /* ignore cleanup errors */ }
         }
         callback(null, null)
         return
       }
+      this.rememberExpiry(sid, row.expires)
       try {
         callback(null, JSON.parse(row.data))
       } catch {
+        this.touchedExpiries.delete(sid)
         try { this.deleteStatement.run(sid) } catch { /* ignore cleanup errors */ }
         callback(null, null)
       }
@@ -87,7 +81,8 @@ export class SQLiteSessionStore extends session.Store {
   set(sid, sessionData, callback) {
     try {
       const cookieExpiry = resolveCookieExpiry(sessionData)
-      runWithBusyRetry(() => this.setStatement.run(sid, JSON.stringify(sessionData), cookieExpiry))
+      runWithBusyRetry(this.db, () => this.setStatement.run(sid, JSON.stringify(sessionData), cookieExpiry))
+      this.rememberExpiry(sid, cookieExpiry)
       if (callback) callback(null)
     } catch (error) {
       if (callback) callback(error)
@@ -97,7 +92,22 @@ export class SQLiteSessionStore extends session.Store {
   touch(sid, sessionData, callback) {
     try {
       const cookieExpiry = resolveCookieExpiry(sessionData)
-      runWithBusyRetry(() => this.expireStatement.run(cookieExpiry, sid))
+      let knownExpiry = this.touchedExpiries.get(sid)
+      if (!Number.isFinite(knownExpiry)) {
+        const row = this.expiryStatement.get(sid)
+        if (!row) {
+          if (callback) callback(null)
+          return
+        }
+        knownExpiry = row.expires
+        this.rememberExpiry(sid, knownExpiry)
+      }
+      if (cookieExpiry - knownExpiry <= TOUCH_WRITE_THRESHOLD_MS) {
+        if (callback) callback(null)
+        return
+      }
+      runWithBusyRetry(this.db, () => this.expireStatement.run(cookieExpiry, sid))
+      this.rememberExpiry(sid, cookieExpiry)
       if (callback) callback(null)
     } catch (error) {
       if (callback) callback(error)
@@ -106,7 +116,8 @@ export class SQLiteSessionStore extends session.Store {
 
   destroy(sid, callback) {
     try {
-      runWithBusyRetry(() => this.deleteStatement.run(sid))
+      this.touchedExpiries.delete(sid)
+      runWithBusyRetry(this.db, () => this.deleteStatement.run(sid))
       if (callback) callback(null)
     } catch (error) {
       if (callback) callback(error)

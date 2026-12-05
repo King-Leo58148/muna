@@ -51,7 +51,7 @@ export function getReviewHistory(db, entityType, entityId) {
 
 export function getUserOrganisations(db, userId, userEmail) {
   const rows = db.prepare(`
-    SELECT o.id, o.slug, o.name, m.role, m.status, m.joined_at AS joinedAt
+    SELECT o.id, o.slug, o.name, o.join_code AS joinCode, o.allow_workspace_join AS allowWorkspaceJoin, m.role, m.status, m.joined_at AS joinedAt
     FROM memberships m
     JOIN organisations o ON o.id = m.organisation_id
     WHERE m.user_id = ? AND m.status = 'Active'
@@ -61,11 +61,28 @@ export function getUserOrganisations(db, userId, userEmail) {
     const mentee = userEmail
       ? db.prepare('SELECT id FROM mentees WHERE organisation_id = ? AND lower(email) = ?').get(row.id, userEmail.toLowerCase())
       : null
+    const isStaff = ['Owner', 'Admin', 'Mentor'].includes(row.role)
     return {
-      ...row,
+      id: row.id,
+      slug: row.slug,
+      name: row.name,
+      role: row.role,
+      status: row.status,
+      joinedAt: row.joinedAt,
+      ...(isStaff ? { joinCode: row.joinCode || row.id, allowWorkspaceJoin: Boolean(row.allowWorkspaceJoin ?? 1) } : {}),
       menteeId: mentee?.id || null,
     }
   })
+}
+
+export function generateWorkspaceJoinCode() {
+  return `WS-${randomBytes(5).toString('hex').toUpperCase()}`
+}
+
+export function findWorkspaceJoinByCode(db, rawCode) {
+  const code = typeof rawCode === 'string' ? rawCode.trim().toUpperCase() : ''
+  if (!code || code.length > 80) return null
+  return db.prepare('SELECT * FROM organisations WHERE upper(join_code) = ?').get(code)
 }
 
 export function createVerificationTokenForUser(db, userId) {

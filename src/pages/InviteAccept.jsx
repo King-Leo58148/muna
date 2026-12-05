@@ -143,13 +143,19 @@ export default function InviteAccept({ token }) {
 
           {status === 'ready' && invitation && (
             <>
-              <p className="auth-eyebrow">You&apos;re invited</p>
+              <p className="auth-eyebrow">{invitation.type === 'workspace' ? 'Workspace invite' : 'You\u2019re invited'}</p>
               <h2>Join {invitation.organisationName}</h2>
               <p className="auth-description">
-                Invited by <strong>{invitation.inviterName}</strong> as a <strong>{invitation.role}</strong>.
-                {invitation.requiresEmailMatch && invitation.emailHint
-                  ? ` Use ${invitation.emailHint} to accept.`
-                  : ''}
+                {invitation.type === 'workspace' ? (
+                  <>Joining via the <strong>{invitation.organisationName}</strong> Workspace ID as a <strong>{invitation.role}</strong>.</>
+                ) : (
+                  <>
+                    Invited by <strong>{invitation.inviterName}</strong> as a <strong>{invitation.role}</strong>.
+                    {invitation.requiresEmailMatch && invitation.emailHint
+                      ? ` Use ${invitation.emailHint} to accept.`
+                      : ''}
+                  </>
+                )}
               </p>
 
               {sessionUser && (

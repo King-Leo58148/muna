@@ -24,7 +24,6 @@ import './learner/lockdown.css'
 
 /** Policies under which clipboard and context-menu use is blocked rather than only logged. */
 const LOCKDOWN_MODES = ['strict_web', 'seb']
-const TRANSIENT_STATUSES = new Set([502, 503, 504])
 const RETRYABLE_SERVER_STATUSES = new Set([500, 502, 503, 504])
 const OFFLINE = { response: { ok: false, status: 0 }, payload: { offline: true, error: 'You are offline. Your answers are saved on this device and will sync when you reconnect.' } }
 
@@ -59,7 +58,7 @@ async function learnerWrite(path, { method = 'POST', body, rawBody, contentType 
         }
         return OFFLINE
       }
-      if (RETRYABLE_SERVER_STATUSES.has(response.status) && netTry < maxNetworkTries - 1) {
+      if (RETRYABLE_SERVER_STATUSES.has(response.status) && !response.headers.has('Retry-After') && netTry < maxNetworkTries - 1) {
         await new Promise((resolve) => setTimeout(resolve, retryDelays[netTry]))
         break
       }
@@ -113,7 +112,11 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
   const [startPasswordError, setStartPasswordError] = useState('')
   const [showMenteeForm, setShowMenteeForm] = useState(!initialMenteeId)
   const answersRef = useRef({})
+  const dirtyAnswersRef = useRef(false)
   const autoSubmittedRef = useRef(false)
+  const startingRef = useRef(false)
+  const submittingRef = useRef(false)
+  const lastSecurityEventRef = useRef(new Map())
   const strikeTimerRef = useRef(0)
   const saveTimerRef = useRef(0)
   const fullscreenSupported = typeof document !== 'undefined' && Boolean(document.documentElement?.requestFullscreen)
@@ -121,6 +124,11 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
   useEffect(() => {
     answersRef.current = answers
   }, [answers])
+
+  const updateAnswers = useCallback((updater) => {
+    dirtyAnswersRef.current = true
+    setAnswers(updater)
+  }, [])
 
   const selected = useMemo(
     () => assessments.find((assessment) => assessment.id === selectedId),
@@ -151,6 +159,7 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
 
   const enterAttempt = useCallback((attempt, questions, total, navigationMode) => {
     const restored = restoreAnswers(attempt)
+    dirtyAnswersRef.current = Boolean(restored.fromDevice)
     setActiveAttempt(attempt)
     setActiveQuestions(questions || [])
     setTotalQuestions(total ?? (questions || []).length)
@@ -170,6 +179,7 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
     if (target?.activeAttempt) {
       enterAttempt(target.activeAttempt, target.questions, target.questionCount, target.navigationMode)
     } else {
+      dirtyAnswersRef.current = false
       setActiveAttempt(null)
       setActiveQuestions([])
       setTotalQuestions(0)
@@ -185,19 +195,16 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
     if (!id?.trim()) return null
     try {
       let response = await fetch(`/api/learner/assessments/${encodeURIComponent(id.trim())}`)
-      if (RETRYABLE_SERVER_STATUSES.has(response.status)) {
+      if (RETRYABLE_SERVER_STATUSES.has(response.status) && !response.headers.has('Retry-After')) {
         await new Promise((resolve) => setTimeout(resolve, 450))
         response = await fetch(`/api/learner/assessments/${encodeURIComponent(id.trim())}`)
       }
       const payload = await response.json().catch(() => ({}))
       if (!response.ok) {
         setVerificationRequired(Boolean(payload.emailVerificationRequired))
-        if (TRANSIENT_STATUSES.has(response.status)) {
-          setOnline(false)
-          throw new Error('We could not reach Muna. Re-attempting automatically…')
-        }
         if (response.status >= 500) {
-          throw new Error('The server ran into a problem. Re-attempting automatically…')
+          setOnline(false)
+          throw new Error(typeof payload.error === 'string' ? payload.error : 'Muna is temporarily unavailable. Re-attempting automatically…')
         }
         throw new Error(payload.error || (response.status === 401 ? 'Sign in to see your assessments.' : 'Could not load assessments.'))
       }
@@ -212,8 +219,6 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
     } catch (loadError) {
       if (loadError.message === 'Failed to fetch') setOnline(false)
       setError(loadError.message === 'Failed to fetch' ? 'We could not reach Muna. Check your connection — re-attempting automatically…' : loadError.message)
-      setAssessments([])
-      setActiveAttempt(null)
       return null
     }
   }, [syncSelectionState])
@@ -225,17 +230,16 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
     }
     try {
       let response = await fetch('/api/learner/me')
-      if (RETRYABLE_SERVER_STATUSES.has(response.status)) {
+      if (RETRYABLE_SERVER_STATUSES.has(response.status) && !response.headers.has('Retry-After')) {
         await new Promise((resolve) => setTimeout(resolve, 450))
         response = await fetch('/api/learner/me')
       }
       if (!response.ok) {
         if (response.status === 401) setError('Sign in to see your assessments.')
-        else if (TRANSIENT_STATUSES.has(response.status)) {
+        else if (response.status >= 500) {
+          const payload = await response.json().catch(() => ({}))
           setOnline(false)
-          setError('We could not reach Muna. Re-attempting automatically…')
-        } else if (response.status >= 500) {
-          setError('The server ran into a problem. Re-attempting automatically…')
+          setError(typeof payload?.error === 'string' ? payload.error : 'Muna is temporarily unavailable. Re-attempting automatically…')
         }
         return
       }
@@ -290,6 +294,7 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
       return null
     }
     if (payload.lastSavedAt) {
+      if (answersRef.current === nextAnswers) dirtyAnswersRef.current = false
       setLastSavedAt(payload.lastSavedAt)
       setSaveState('saved')
     }
@@ -313,7 +318,7 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
   }, [activeAttempt, selected, menteeId, loadAssessments])
 
   useEffect(() => {
-    if (!activeAttempt?.id || timeUp) return undefined
+    if (!activeAttempt?.id || timeUp || !dirtyAnswersRef.current) return undefined
     window.clearTimeout(saveTimerRef.current)
     saveTimerRef.current = window.setTimeout(() => {
       persistDraft(activeAttempt.id, answers)
@@ -322,38 +327,44 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
   }, [answers, activeAttempt?.id, persistDraft, timeUp])
 
   const submitAttempt = useCallback(async ({ autoExpired = false } = {}) => {
-    if (!selected || !activeAttempt) return
+    if (!selected || !activeAttempt || submittingRef.current) return
+    submittingRef.current = true
     window.clearTimeout(saveTimerRef.current)
     setError('')
     setSubmitting(true)
     saveLocalDraft(activeAttempt.id, answersRef.current)
-    const { response, payload } = await learnerWrite(`/api/learner/assessments/${encodeURIComponent(selected.id)}/attempts`, {
-      body: { menteeId, attemptId: activeAttempt.id, answers: answersRef.current, autoExpired },
-      retryOnNetwork: true,
-    })
-    setSubmitting(false)
-    if (payload.offline) {
-      // Answers stay locked on this device and are submitted as soon as the connection returns.
-      setOnline(false)
-      if (autoExpired) setTimeUp(true)
-      setError(autoExpired ? '' : payload.error)
-      return
-    }
-    setOnline(true)
-    if (!response.ok) {
-      if (response.status === 409) {
-        const reloaded = await loadAssessments(menteeId, selected.id)
-        const updated = reloaded?.assessments?.find((item) => item.id === selected.id)
-        if (updated && !updated.activeAttempt && updated.latestSubmission) {
-          finishAttempt(updated.latestSubmission, activeAttempt.id, stopCameraRef.current)
-          return
-        }
+    try {
+      const { response, payload } = await learnerWrite(`/api/learner/assessments/${encodeURIComponent(selected.id)}/attempts`, {
+        body: { menteeId, attemptId: activeAttempt.id, answers: answersRef.current, autoExpired },
+        retryOnNetwork: true,
+      })
+      setSubmitting(false)
+      if (payload.offline) {
+        // Answers stay locked on this device and are submitted as soon as the connection returns.
+        setOnline(false)
+        if (autoExpired) setTimeUp(true)
+        setError(autoExpired ? '' : payload.error)
+        return
       }
-      setError(payload.error || 'Could not submit your answers. Please try again.')
-      return
+      setOnline(true)
+      if (!response.ok) {
+        if (response.status === 409) {
+          const reloaded = await loadAssessments(menteeId, selected.id)
+          const updated = reloaded?.assessments?.find((item) => item.id === selected.id)
+          if (updated && !updated.activeAttempt && updated.latestSubmission) {
+            finishAttempt(updated.latestSubmission, activeAttempt.id, stopCameraRef.current)
+            return
+          }
+        }
+        setError(payload.error || 'Could not submit your answers. Please try again.')
+        return
+      }
+      finishAttempt(payload.attempt, activeAttempt.id, stopCameraRef.current)
+      await loadAssessments(menteeId, selected.id)
+    } finally {
+      setSubmitting(false)
+      submittingRef.current = false
     }
-    finishAttempt(payload.attempt, activeAttempt.id, stopCameraRef.current)
-    await loadAssessments(menteeId, selected.id)
   }, [selected, activeAttempt, menteeId, loadAssessments, finishAttempt])
 
   const remainingMs = activeAttempt?.expiresAt
@@ -397,7 +408,12 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
 
   const recordSecurityEvent = useCallback(async (attemptId, eventType, detail = '') => {
     if (!attemptId) return
-    const event = { menteeId, eventType, detail, clientTimestamp: new Date().toISOString() }
+    const key = `${attemptId}:${eventType}`
+    const now = Date.now()
+    const prevAt = lastSecurityEventRef.current.get(key) || 0
+    if (now - prevAt < 1500) return
+    lastSecurityEventRef.current.set(key, now)
+    const event = { menteeId, eventType, detail, clientTimestamp: new Date(now).toISOString() }
     const { response, payload } = await learnerWrite(`/api/learner/attempts/${encodeURIComponent(attemptId)}/security-events`, {
       keepalive: true,
       body: event,
@@ -446,7 +462,7 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
     if (!attemptId) {
       if (menteeId && (!selected || /reach Muna|re-attempting/i.test(error))) {
         await loadAssessments(menteeId, selectedId || initialAssessmentId)
-      } else if (!menteeId && !initialMenteeId) {
+      } else if (!menteeId) {
         await loadSignedInProfile()
       }
       return
@@ -475,7 +491,7 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
       else break
     }
     setPendingSync(false)
-  }, [activeAttempt?.id, menteeId, initialMenteeId, selected, selectedId, initialAssessmentId, error, timeUp, loadAssessments, loadSignedInProfile, handleEventResponse, submitAttempt, persistDraft, uploadChunk])
+  }, [activeAttempt?.id, menteeId, selected, selectedId, initialAssessmentId, error, timeUp, loadAssessments, loadSignedInProfile, handleEventResponse, submitAttempt, persistDraft, uploadChunk])
 
   // Reconnect & periodic auto-reattempt: works both when browser fires 'online' and on silent Wi-Fi drops.
   useEffect(() => {
@@ -492,7 +508,7 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
     window.addEventListener('online', goOnline)
 
     const needsRetry = !online || saveState === 'offline' || saveState === 'error' || (Boolean(activeAttempt?.id) && (pendingSync || saveState === 'pending' || timeUp)) || /reach Muna|re-attempting/i.test(error)
-    const retryTimer = needsRetry ? window.setInterval(syncPendingWork, 5000) : null
+    const retryTimer = needsRetry ? window.setInterval(syncPendingWork, online ? 5000 : 30_000) : null
 
     return () => {
       window.removeEventListener('offline', markLost)
@@ -619,33 +635,40 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
   }
 
   async function startAttempt() {
-    if (!selected) return
+    if (!selected || startingRef.current) return
+    startingRef.current = true
     setError('')
     setStartPasswordError('')
     setResult(null)
     if (selected.requiresStartPassword && !startPassword.trim()) {
+      startingRef.current = false
       setStartPasswordError('Enter the start password from your mentor.')
       return
     }
     if (selected.requireCamera && !(await proctoring.startCamera())) {
+      startingRef.current = false
       setError('This exam needs your camera. Allow camera access in your browser, then try again.')
       return
     }
     setStarting(true)
-    if (selected.lockdown || selected.requireFullscreen) requestFullscreenMode()
-    const { response, payload } = await learnerWrite(`/api/learner/assessments/${encodeURIComponent(selected.id)}/start`, {
-      body: { menteeId, ...(selected.requiresStartPassword ? { startPassword: startPassword.trim() } : {}) },
-      retryOnNetwork: true,
-    })
-    setStarting(false)
-    if (!response.ok) {
-      if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {})
-      if (payload.field === 'startPassword') setStartPasswordError(payload.error)
-      else setError(payload.error || 'Could not start the assessment.')
-      return
+    try {
+      if (selected.lockdown || selected.requireFullscreen) requestFullscreenMode()
+      const { response, payload } = await learnerWrite(`/api/learner/assessments/${encodeURIComponent(selected.id)}/start`, {
+        body: { menteeId, ...(selected.requiresStartPassword ? { startPassword: startPassword.trim() } : {}) },
+        retryOnNetwork: true,
+      })
+      if (!response.ok) {
+        if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {})
+        if (payload.field === 'startPassword') setStartPasswordError(payload.error)
+        else setError(payload.error || 'Could not start the assessment.')
+        return
+      }
+      setStartPassword('')
+      enterAttempt(payload.attempt, payload.questions, payload.totalQuestions, selected.navigationMode)
+    } finally {
+      setStarting(false)
+      startingRef.current = false
     }
-    setStartPassword('')
-    enterAttempt(payload.attempt, payload.questions, payload.totalQuestions, selected.navigationMode)
   }
 
   async function exitWithPassword(exitPassword) {
@@ -671,7 +694,7 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
 
   function toggleMultiSelect(questionId, option) {
     if (timeUp) return
-    setAnswers((current) => {
+    updateAnswers((current) => {
       const prev = Array.isArray(current[questionId]) ? current[questionId] : []
       const next = prev.includes(option) ? prev.filter((item) => item !== option) : [...prev, option]
       return { ...current, [questionId]: next }
@@ -716,7 +739,7 @@ export default function LearnerAssessment({ initialMenteeId, initialAssessmentId
       displayedQuestions={displayedQuestions}
       currentIndex={currentIndex}
       answers={answers}
-      setAnswers={timeUp ? () => {} : setAnswers}
+      setAnswers={timeUp ? () => {} : updateAnswers}
       saveState={saveState}
       lastSavedAt={lastSavedAt}
       remainingMs={remainingMs}

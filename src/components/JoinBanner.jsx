@@ -38,18 +38,18 @@ export default function JoinBanner() {
         <div className="cta-box">
           <h2 id="join-banner-title">Ready to begin an assessment?</h2>
           <p>
-            If your mentor provided an invitation code or organisation link, enter it below to join your workspace and access assigned assessments.
+            If your mentor provided a Workspace ID, invitation code, or link, enter it below to join your workspace and access assigned assessments.
           </p>
 
           <form onSubmit={handleJoinSubmit} className="code-input-form">
             <label htmlFor="join-code-input" className="sr-only">
-              Organisation invitation code
+              Workspace ID or invitation code
             </label>
             <input
               id="join-code-input"
               type="text"
               className="code-input"
-              placeholder="Paste invitation code or link"
+              placeholder="Paste Workspace ID, invitation code, or link"
               value={joinCode}
               onChange={(e) => { setJoinCode(e.target.value); setJoinStatus(null) }}
               autoComplete="off"

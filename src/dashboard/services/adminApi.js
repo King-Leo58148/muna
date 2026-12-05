@@ -38,12 +38,8 @@ async function apiRequest(path, { method = 'GET', body, csrfToken, organisationI
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (method !== 'GET' && csrfToken) headers['X-CSRF-Token'] = csrfToken
 
-  // Account sign-up, sign-in and invitation acceptance are safe to retry on a
-  // dropped connection: the server rejects a duplicate signup and re-accepting
-  // an invitation is idempotent, so a laggy network retries instead of failing.
-  const authCriticalPost = method === 'POST' && /^(\/auth\/|\/invitations\/)/.test(path)
-  const canRetry = retryOnNetwork ?? (method === 'GET' || method === 'HEAD' || authCriticalPost)
-  const maxAttempts = canRetry ? RETRY_DELAYS_MS.length + 1 : 2
+  const canRetry = retryOnNetwork ?? (method === 'GET' || method === 'HEAD')
+  const maxAttempts = canRetry ? RETRY_DELAYS_MS.length + 1 : 1
 
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     let response
@@ -66,16 +62,13 @@ async function apiRequest(path, { method = 'GET', body, csrfToken, organisationI
     }
 
     // A proxy or gateway may answer with HTML; never surface a JSON parse error to the user.
-    const payload = await response.json().catch(() => ({}))
+    const json = await response.json().catch(() => null)
+    const payload = json && typeof json === 'object' ? json : {}
     if (!response.ok) {
       // Only trust a string message; hosts such as Vercel answer with `error: { code, message }` objects.
       const serverMessage = typeof payload.error === 'string' ? payload.error : ''
       const platformServerError = response.status >= 500 && !serverMessage
-      const safeToRetry =
-        (canRetry && RETRYABLE_SERVER_STATUSES.has(response.status))
-        || response.status === 502
-        || response.status === 503
-        || (response.status === 500 && !serverMessage)
+      const safeToRetry = canRetry && RETRYABLE_SERVER_STATUSES.has(response.status) && !response.headers.has('Retry-After')
       if (attempt < maxAttempts - 1 && safeToRetry) {
         await sleep(RETRY_DELAYS_MS[attempt])
         continue
@@ -86,7 +79,7 @@ async function apiRequest(path, { method = 'GET', body, csrfToken, organisationI
         : fallbackMessage(response.status)))
       error.status = response.status
       error.payload = payload
-      error.transient = Boolean(platformServerError || TRANSIENT_STATUSES.has(response.status))
+      error.transient = Boolean(platformServerError || RETRYABLE_SERVER_STATUSES.has(response.status))
       error.field = typeof payload.field === 'string' ? payload.field : null
       throw error
     }

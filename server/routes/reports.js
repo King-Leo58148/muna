@@ -12,7 +12,7 @@ export function registerReportRoutes(router, db) {
     const activityRows = db.prepare(`
       SELECT date(submitted_at) AS date, COUNT(*) AS count
       FROM answers
-      WHERE organisation_id = ? AND submitted_at >= datetime('now', '-6 days')
+      WHERE organisation_id = ? AND submitted_at >= date('now', '-6 days')
       GROUP BY date(submitted_at)
     `).all(req.org.id)
     const activityByDate = new Map(activityRows.map((row) => [row.date, row.count]))

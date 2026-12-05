@@ -6,6 +6,7 @@ import session from 'express-session'
 import rateLimit from 'express-rate-limit'
 import helmet from 'helmet'
 import { ensureWorkspaceBootstrap } from './db.js'
+import { DATABASE_RETRY_SECONDS, DATABASE_UNAVAILABLE_MESSAGE, isDatabaseAccessBlocked } from './lib/databaseAvailability.js'
 import { SQLiteSessionStore } from './sqlite-session-store.js'
 import { createAuthMiddleware, requireAuth, verifyCsrf } from './middleware/auth.js'
 import { registerAuthRoutes } from './routes/auth.js'
@@ -60,7 +61,7 @@ export function createApp({
   // Password guessing is stopped per account instead, by loginLimiter (failed attempts only).
   const authLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    limit: 300,
+    limit: 1500,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     message: { error: 'Too many authentication attempts. Try again in 15 minutes.' },
@@ -76,7 +77,7 @@ export function createApp({
   })
   const inviteLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    limit: 30,
+    limit: 500,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     message: { error: 'Too many invitation checks. Try again in 15 minutes.' },
@@ -212,6 +213,11 @@ export function createApp({
       return
     }
     console.error('Request failed:', error)
+    if (isDatabaseAccessBlocked(error)) {
+      res.set('Cache-Control', 'no-store').set('Retry-After', String(DATABASE_RETRY_SECONDS))
+        .status(503).json({ error: DATABASE_UNAVAILABLE_MESSAGE })
+      return
+    }
     res.status(500).json({ error: 'An unexpected server error occurred.' })
   })
 

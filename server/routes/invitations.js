@@ -9,7 +9,13 @@ import {
   validateInvitationCreate,
   validateInviteAccept,
 } from '../lib/validation.js'
-import { assignOpenAssessmentsToMentee, createVerificationTokenForUser, findInvitationByToken, rejectUnusableInvitation } from '../lib/workspaceHelpers.js'
+import {
+  assignOpenAssessmentsToMentee,
+  createVerificationTokenForUser,
+  findInvitationByToken,
+  findWorkspaceJoinByCode,
+  rejectUnusableInvitation,
+} from '../lib/workspaceHelpers.js'
 import { deliverVerificationEmail } from '../lib/verificationEmail.js'
 import { createMemberHandlers } from './members.js'
 
@@ -18,18 +24,44 @@ export function registerPublicInvitationRoutes(router, { db, inviteLimiter, prod
   const strictEmail = production && !onScreenVerification
   router.get('/invitations/:token', inviteLimiter, (req, res) => {
     const invitation = findInvitationByToken(db, req.params.token)
-    if (rejectUnusableInvitation(res, invitation)) return
+    if (invitation) {
+      if (rejectUnusableInvitation(res, invitation)) return
+      res.json({
+        invitation: {
+          id: invitation.id,
+          organisationName: invitation.organisation_name,
+          organisationSlug: invitation.organisation_slug,
+          role: invitation.role,
+          type: invitation.type,
+          requiresEmailMatch: invitation.type === 'email',
+          emailHint: maskEmail(invitation.email),
+          inviterName: invitation.created_by,
+          expiresAt: invitation.expires_at,
+        },
+      })
+      return
+    }
+    const workspace = findWorkspaceJoinByCode(db, req.params.token)
+    if (!workspace) {
+      res.status(404).json({ error: 'Invitation not found or invalid.', state: 'Invalid' })
+      return
+    }
+    if (!workspace.allow_workspace_join) {
+      res.status(410).json({ error: 'Direct workspace joining is turned off. Ask your mentor for a personal invitation.', state: 'Revoked' })
+      return
+    }
     res.json({
       invitation: {
-        id: invitation.id,
-        organisationName: invitation.organisation_name,
-        organisationSlug: invitation.organisation_slug,
-        role: invitation.role,
-        type: invitation.type,
-        requiresEmailMatch: invitation.type === 'email',
-        emailHint: maskEmail(invitation.email),
-        inviterName: invitation.created_by,
-        expiresAt: invitation.expires_at,
+        id: workspace.id,
+        organisationId: workspace.id,
+        organisationName: workspace.name,
+        organisationSlug: workspace.slug,
+        role: 'Mentee',
+        type: 'workspace',
+        requiresEmailMatch: false,
+        emailHint: null,
+        inviterName: workspace.name,
+        expiresAt: null,
       },
     })
   })
@@ -56,13 +88,22 @@ export function registerPublicInvitationRoutes(router, { db, inviteLimiter, prod
       }
 
       const invitation = findInvitationByToken(db, req.params.token)
-      if (rejectUnusableInvitation(res, invitation)) return
+      const workspace = !invitation ? findWorkspaceJoinByCode(db, req.params.token) : null
+      if (invitation) {
+        if (rejectUnusableInvitation(res, invitation)) return
+      } else if (!workspace) {
+        res.status(404).json({ error: 'Invitation not found or invalid.', state: 'Invalid' })
+        return
+      } else if (!workspace.allow_workspace_join) {
+        res.status(410).json({ error: 'Direct workspace joining is turned off. Ask your mentor for a personal invitation.', state: 'Revoked' })
+        return
+      }
 
       const name = sessionUserRow ? sessionUserRow.name : req.body.name.trim()
       const email = sessionUserRow ? sessionUserRow.email.toLowerCase() : req.body.email.trim().toLowerCase()
       const password = sessionUserRow ? '' : req.body.password
 
-      if (invitation.type === 'email' && invitation.email && invitation.email.toLowerCase() !== email) {
+      if (invitation?.type === 'email' && invitation.email && invitation.email.toLowerCase() !== email) {
         res.status(403).json({
           error: 'This invitation was issued for a different email address.',
           state: 'EmailMismatch',
@@ -93,20 +134,44 @@ export function registerPublicInvitationRoutes(router, { db, inviteLimiter, prod
       }
 
       const newPasswordHash = existingUser ? null : await bcrypt.hash(password, 10)
-      // A personal email invitation proves the recipient controls the address; a shareable code does not,
-      // so accounts created from a code must verify their email before they can open assessments.
-      const proofOfEmail = invitation.type === 'email'
+      // A personal email invitation proves the recipient controls the address; a shareable code or workspace ID does not,
+      // so new email/password accounts from a code must verify their email before they can open assessments.
+      const proofOfEmail = invitation?.type === 'email'
 
       const acceptTx = db.transaction(() => {
-        const freshInvite = findInvitationByToken(db, req.params.token)
-        if (!freshInvite) {
-          return { errorStatus: 404, error: 'Invitation not found or invalid.', state: 'Invalid' }
-        }
-        if (freshInvite.revoked) {
-          return { errorStatus: 410, error: 'This invitation has been revoked.', state: 'Revoked' }
-        }
-        if (Date.parse(freshInvite.expires_at) <= Date.now()) {
-          return { errorStatus: 410, error: 'This invitation has expired.', state: 'Expired' }
+        let targetOrgId
+        let targetOrgName
+        let targetOrgSlug
+        let targetRole
+        let freshInvite = null
+
+        if (invitation) {
+          freshInvite = findInvitationByToken(db, req.params.token)
+          if (!freshInvite) {
+            return { errorStatus: 404, error: 'Invitation not found or invalid.', state: 'Invalid' }
+          }
+          if (freshInvite.revoked) {
+            return { errorStatus: 410, error: 'This invitation has been revoked.', state: 'Revoked' }
+          }
+          if (Date.parse(freshInvite.expires_at) <= Date.now()) {
+            return { errorStatus: 410, error: 'This invitation has expired.', state: 'Expired' }
+          }
+          targetOrgId = freshInvite.organisation_id
+          targetOrgName = freshInvite.organisation_name
+          targetOrgSlug = freshInvite.organisation_slug
+          targetRole = freshInvite.role
+        } else {
+          const freshWorkspace = findWorkspaceJoinByCode(db, req.params.token)
+          if (!freshWorkspace) {
+            return { errorStatus: 404, error: 'Invitation not found or invalid.', state: 'Invalid' }
+          }
+          if (!freshWorkspace.allow_workspace_join) {
+            return { errorStatus: 410, error: 'Direct workspace joining is turned off. Ask your mentor for a personal invitation.', state: 'Revoked' }
+          }
+          targetOrgId = freshWorkspace.id
+          targetOrgName = freshWorkspace.name
+          targetOrgSlug = freshWorkspace.slug
+          targetRole = 'Mentee'
         }
 
         const now = new Date().toISOString()
@@ -129,53 +194,55 @@ export function registerPublicInvitationRoutes(router, { db, inviteLimiter, prod
           FROM memberships m
           JOIN users u ON u.id = m.user_id
           WHERE m.user_id = ? AND m.organisation_id = ?
-        `).get(user.id, freshInvite.organisation_id)
+        `).get(user.id, targetOrgId)
 
         if (existingMembership) {
           if (existingMembership.status === 'Suspended') {
             return { errorStatus: 403, error: 'Your membership in this organisation is currently suspended.' }
           }
-          const linkedMentee = db.prepare('SELECT id FROM mentees WHERE organisation_id = ? AND lower(email) = ?').get(freshInvite.organisation_id, email)
+          const linkedMentee = db.prepare('SELECT id FROM mentees WHERE organisation_id = ? AND lower(email) = ?').get(targetOrgId, email)
           return {
             alreadyMember: true,
             member: memberFromRow(existingMembership),
             organisation: {
-              id: freshInvite.organisation_id,
-              name: freshInvite.organisation_name,
-              slug: freshInvite.organisation_slug,
+              id: targetOrgId,
+              name: targetOrgName,
+              slug: targetOrgSlug,
             },
             menteeId: linkedMentee?.id || null,
           }
         }
 
-        const updated = db.prepare(`
-          UPDATE invitations SET uses = uses + 1
-          WHERE id = ? AND revoked = 0 AND uses < max_uses
-        `).run(freshInvite.id)
-        if (updated.changes === 0) {
-          return { errorStatus: 410, error: 'This invitation has reached its maximum number of uses.', state: 'Exhausted' }
+        if (freshInvite) {
+          const updated = db.prepare(`
+            UPDATE invitations SET uses = uses + 1
+            WHERE id = ? AND revoked = 0 AND uses < max_uses
+          `).run(freshInvite.id)
+          if (updated.changes === 0) {
+            return { errorStatus: 410, error: 'This invitation has reached its maximum number of uses.', state: 'Exhausted' }
+          }
         }
 
         const membershipId = `MEM-${randomUUID().slice(0, 8).toUpperCase()}`
         db.prepare(`
           INSERT INTO memberships (id, user_id, organisation_id, role, status, joined_at)
           VALUES (?, ?, ?, ?, 'Active', ?)
-        `).run(membershipId, user.id, freshInvite.organisation_id, freshInvite.role, now)
+        `).run(membershipId, user.id, targetOrgId, targetRole, now)
 
         let menteeId = null
-        if (freshInvite.role === 'Mentee') {
-          const existingMentee = db.prepare('SELECT id FROM mentees WHERE organisation_id = ? AND lower(email) = ?').get(freshInvite.organisation_id, email)
+        if (targetRole === 'Mentee') {
+          const existingMentee = db.prepare('SELECT id FROM mentees WHERE organisation_id = ? AND lower(email) = ?').get(targetOrgId, email)
           if (existingMentee) {
             menteeId = existingMentee.id
           } else {
             menteeId = `M-${randomUUID().slice(0, 8).toUpperCase()}`
             db.prepare('INSERT INTO mentees (id, organisation_id, name, email) VALUES (?, ?, ?, ?)').run(
               menteeId,
-              freshInvite.organisation_id,
+              targetOrgId,
               user.name,
               email,
             )
-            assignOpenAssessmentsToMentee(db, freshInvite.organisation_id, menteeId)
+            assignOpenAssessmentsToMentee(db, targetOrgId, menteeId)
           }
         }
 
@@ -190,9 +257,9 @@ export function registerPublicInvitationRoutes(router, { db, inviteLimiter, prod
           alreadyMember: false,
           member: memberFromRow(membershipRow),
           organisation: {
-            id: freshInvite.organisation_id,
-            name: freshInvite.organisation_name,
-            slug: freshInvite.organisation_slug,
+            id: targetOrgId,
+            name: targetOrgName,
+            slug: targetOrgSlug,
           },
           menteeId,
           verificationToken,

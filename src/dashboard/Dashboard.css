@@ -11,3 +11,72 @@
 @import './styles/refresh.css';
 @import '../styles/desktop-gate.css';
 @import './styles/appearance.css';
+
+.app-shell .overview-welcome {
+  padding: clamp(20px, 3vw, 38px);
+  border: 1px solid #544375;
+  border-radius: 20px;
+  background:
+    radial-gradient(ellipse at 96% 0%, #6647a3 0, transparent 62%),
+    linear-gradient(120deg, #211732, #372654);
+  color: #fff;
+}
+
+.app-shell .overview-welcome h1 {
+  background: none;
+  color: #fff;
+  font-size: clamp(28px, 3.4vw, 46px);
+  line-height: 1.15;
+}
+
+.app-shell .overview-welcome .eyebrow {
+  color: #e2d5ff;
+  letter-spacing: 0.02em;
+}
+
+.app-shell .overview-welcome .subheading {
+  color: #e8e0f5;
+}
+
+.overview-welcome .welcome-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.app-shell .overview-welcome .button-primary {
+  background: #c9f6a8;
+  color: #20182d;
+}
+
+.app-shell .overview-welcome .button-secondary {
+  border-color: #a99abb;
+  background: #302246;
+  color: #fff;
+}
+
+.app-shell .stat-card,
+.app-shell .overview-grid > .panel,
+.app-shell .recent-panel {
+  border-radius: 16px;
+}
+
+.app-shell .activity-panel .chart {
+  height: 206px;
+}
+
+.activity-panel .chart-bars {
+  background: repeating-linear-gradient(to top, var(--rule) 0 1px, transparent 1px 25%) top / 100% calc(100% - 26px) no-repeat;
+}
+
+.activity-panel .bar-track {
+  width: clamp(14px, 2vw, 26px);
+  height: 180px;
+}
+
+@media (max-width: 760px) {
+  .app-shell .overview-welcome {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

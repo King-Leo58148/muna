@@ -327,6 +327,8 @@ export function useDashboardWorkspace(orgSlug = '') {
     handleResendVerification: auth.handleResendVerification,
     selectOrganisation: auth.selectOrganisation,
     createOrganisation: auth.createOrganisation,
+    rotateWorkspaceJoinCode: auth.rotateWorkspaceJoinCode,
+    toggleWorkspaceJoin: auth.toggleWorkspaceJoin,
     goToPage,
     downloadTemplate: downloadQuestionTemplate,
     handleQuestionUpload,

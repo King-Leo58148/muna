@@ -90,7 +90,7 @@ export function registerLearnerSecurityRoutes(router, { db, checkLearnerAccess }
       db.syncIfStale?.(250)
     }
 
-    const tx = db.transaction(() => {
+    const validateEventAttempt = () => {
       const attempt = db.prepare('SELECT * FROM assessment_attempts WHERE id = ?').get(req.params.attemptId)
       if (!attempt || attempt.mentee_id !== menteeId) {
         return { statusCode: 404, error: 'Attempt not found.' }
@@ -112,6 +112,27 @@ export function registerLearnerSecurityRoutes(router, { db, checkLearnerAccess }
           status: attempt.status,
         }
       }
+      return { attempt, assessment, mentee }
+    }
+
+    const precheck = validateEventAttempt()
+    if (precheck.error) {
+      res.status(precheck.statusCode).json({
+        error: precheck.error,
+        ...(precheck.emailVerificationRequired ? { emailVerificationRequired: true } : {}),
+      })
+      return
+    }
+    if (precheck.alreadyFinalized) {
+      const { statusCode, ...body } = precheck
+      res.status(statusCode).json(body)
+      return
+    }
+
+    const tx = db.transaction(() => {
+      const checked = validateEventAttempt()
+      if (checked.error || checked.alreadyFinalized) return checked
+      const { attempt, assessment, mentee } = checked
 
       const now = new Date().toISOString()
       checkAttemptSession(db, req, { attempt, assessment, mentee })

@@ -109,12 +109,10 @@ export function registerLearnerAttemptRoutes(router, { db, checkLearnerAccess })
     if (db.isReplica) {
       db.syncIfStale?.(250)
     }
-    const passwordRow = db.prepare('SELECT start_password_hash FROM assessments WHERE id = ?').get(req.params.id)
-    // Compare outside the write transaction so hashing never holds the database lock.
-    const startPasswordOk = !passwordRow?.start_password_hash
-      || (suppliedStartPassword.length > 0 && suppliedStartPassword.length <= 64
-        && bcrypt.compareSync(suppliedStartPassword, passwordRow.start_password_hash))
-    const startTx = db.transaction(() => {
+
+    // Perform read-only validation and active-attempt resume outside the IMMEDIATE write lock so
+    // rejected requests or returning learners never serialize behind new-attempt writes.
+    const validateStartEligibility = () => {
       const assessment = db.prepare('SELECT * FROM assessments WHERE id = ?').get(req.params.id)
       if (!assessment) return { statusCode: 404, error: 'Assessment not found.' }
       if (assessment.status !== 'Published') return { statusCode: 400, error: 'This assessment is not accepting attempts.' }
@@ -129,9 +127,57 @@ export function registerLearnerAttemptRoutes(router, { db, checkLearnerAccess })
       if (!access.ok) return { statusCode: access.statusCode, error: access.error, emailVerificationRequired: access.emailVerificationRequired }
       const sebCheck = verifySebRequest(req, assessment)
       if (!sebCheck.ok) return { statusCode: 403, error: sebCheck.error, sebRequired: true }
-
       const availability = getAvailabilityState(assessment)
       if (availability === 'upcoming') return { statusCode: 403, error: 'This assessment is not open yet.' }
+      return { assessment, mentee, availability }
+    }
+
+    const precheck = validateStartEligibility()
+    if (precheck.error) {
+      sendError(res, precheck)
+      return
+    }
+
+    const existingPrecheck = db.prepare(`
+      SELECT * FROM assessment_attempts
+      WHERE assessment_id = ? AND mentee_id = ? AND status = 'in_progress'
+      ORDER BY started_at DESC LIMIT 1
+    `).get(req.params.id, menteeId)
+    if (existingPrecheck) {
+      const activeExpiresMs = existingPrecheck.expires_at ? Date.parse(existingPrecheck.expires_at) : NaN
+      if (!Number.isFinite(activeExpiresMs) || Date.now() < activeExpiresMs) {
+        if (existingPrecheck.session_fingerprint !== sessionFingerprint(req)) {
+          checkAttemptSession(db, req, { attempt: existingPrecheck, assessment: precheck.assessment, mentee: precheck.mentee })
+        }
+        res.status(200).json({
+          attempt: serializeActiveAttempt(existingPrecheck),
+          questions: getOrderedLearnerQuestions(db, precheck.assessment.id, existingPrecheck, precheck.assessment),
+          totalQuestions: questionCountFor(db, precheck.assessment.id),
+          resumed: true,
+        })
+        return
+      }
+    }
+
+    if (precheck.availability === 'closed') {
+      sendError(res, { statusCode: 403, error: 'The availability window for this assessment has closed.' })
+      return
+    }
+    // Compare outside the write transaction so hashing never holds the database lock.
+    const startPasswordOk = !precheck.assessment.start_password_hash
+      || (suppliedStartPassword.length > 0 && suppliedStartPassword.length <= 64
+        && bcrypt.compareSync(suppliedStartPassword, precheck.assessment.start_password_hash))
+    if (!startPasswordOk) {
+      sendError(res, suppliedStartPassword
+        ? { statusCode: 403, error: 'That start password is incorrect.', startPasswordRequired: true, field: 'startPassword' }
+        : { statusCode: 403, error: 'Enter the start password from your mentor to begin.', startPasswordRequired: true, field: 'startPassword' })
+      return
+    }
+
+    const startTx = db.transaction(() => {
+      const checked = validateStartEligibility()
+      if (checked.error) return checked
+      const { assessment, mentee, availability } = checked
 
       const existingActive = db.prepare(`
         SELECT * FROM assessment_attempts
@@ -163,11 +209,6 @@ export function registerLearnerAttemptRoutes(router, { db, checkLearnerAccess })
 
       if (availability === 'closed') {
         return { statusCode: 403, error: 'The availability window for this assessment has closed.' }
-      }
-      if (!startPasswordOk) {
-        return suppliedStartPassword
-          ? { statusCode: 403, error: 'That start password is incorrect.', startPasswordRequired: true, field: 'startPassword' }
-          : { statusCode: 403, error: 'Enter the start password from your mentor to begin.', startPasswordRequired: true, field: 'startPassword' }
       }
 
       const usedCount = db.prepare(`
@@ -264,6 +305,15 @@ export function registerLearnerAttemptRoutes(router, { db, checkLearnerAccess })
       return
     }
     ensureReplicaAttemptSynced(req.params.attemptId, menteeId)
+    const preContext = loadAttemptContext(req, req.params.attemptId, menteeId)
+    if (preContext.error) {
+      sendError(res, preContext)
+      return
+    }
+    if (preContext.attempt.status !== 'in_progress') {
+      res.status(409).json({ error: 'This attempt has already been submitted.' })
+      return
+    }
     const saveTx = db.transaction(() => {
       const context = loadAttemptContext(req, req.params.attemptId, menteeId)
       if (context.error) return context
@@ -316,6 +366,19 @@ export function registerLearnerAttemptRoutes(router, { db, checkLearnerAccess })
     }
 
     ensureReplicaAttemptSynced(attemptId, menteeId)
+    const preContext = loadAttemptContext(req, attemptId, menteeId)
+    if (preContext.error) {
+      sendError(res, preContext)
+      return
+    }
+    if (preContext.attempt.assessment_id !== req.params.id) {
+      res.status(404).json({ error: 'Attempt not found.' })
+      return
+    }
+    if (preContext.attempt.status !== 'in_progress') {
+      res.status(409).json({ error: 'This attempt has already been submitted.' })
+      return
+    }
     const submitTx = db.transaction(() => {
       const context = loadAttemptContext(req, attemptId, menteeId)
       if (context.error) return context

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { SECURITY_EVENT_TYPES } from '../lib/validation.js'
 import { SECURITY_EVENT_CHECK_LIST } from './schema.js'
 
@@ -253,12 +254,24 @@ export function runMigrations(db) {
     db.pragma('foreign_keys = ON')
   }
 
+  ensureColumn('organisations', 'join_code', 'TEXT')
+  ensureColumn('organisations', 'allow_workspace_join', 'INTEGER NOT NULL DEFAULT 1')
+  const missingJoinCodeOrgs = db.prepare("SELECT id FROM organisations WHERE join_code IS NULL OR join_code = ''").all()
+  if (missingJoinCodeOrgs.length > 0) {
+    const updateJoinCode = db.prepare('UPDATE organisations SET join_code = ? WHERE id = ?')
+    for (const org of missingJoinCodeOrgs) {
+      const code = org.id === 'ORG-DEFAULT' ? `WS-${randomUUID().slice(0, 8).toUpperCase()}` : org.id
+      updateJoinCode.run(code, org.id)
+    }
+  }
+
   const orgIndexes = [
     ['questions_org_idx', 'CREATE INDEX IF NOT EXISTS questions_org_idx ON questions (organisation_id, created_at)'],
     ['answers_org_idx', 'CREATE INDEX IF NOT EXISTS answers_org_idx ON answers (organisation_id, submitted_at)'],
     ['flags_org_idx', 'CREATE INDEX IF NOT EXISTS flags_org_idx ON flags (organisation_id, id)'],
     ['assessments_org_idx', 'CREATE INDEX IF NOT EXISTS assessments_org_idx ON assessments (organisation_id, created_at)'],
     ['audit_logs_org_idx', 'CREATE INDEX IF NOT EXISTS audit_logs_org_idx ON audit_logs (organisation_id, created_at)'],
+    ['organisations_join_code_idx', 'CREATE UNIQUE INDEX IF NOT EXISTS organisations_join_code_idx ON organisations (join_code)'],
   ]
   const existingIndexes = new Set(
     db.prepare(`

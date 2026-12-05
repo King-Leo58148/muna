@@ -144,21 +144,21 @@ export default function ActionModal({ isOpen, onClose, modalType }) {
         {modalType === 'join' ? (
           <>
             <h3 id="modal-heading" style={{ fontSize: '20px', fontWeight: 700, marginBottom: '8px', paddingRight: '40px' }}>
-              Enter Organisation Join Code
+              Enter Workspace ID or Join Code
             </h3>
             <p style={{ fontSize: '14px', color: 'var(--ink2)', marginBottom: '20px' }}>
-              Paste the unique invitation token or code provided by your mentor.
+              Paste the Workspace ID or invitation code provided by your mentor.
             </p>
             <form onSubmit={handleModalSubmit}>
               <label htmlFor="modal-join-code" className="sr-only">
-                Organisation invitation code
+                Workspace ID or invitation code
               </label>
               <input
                 id="modal-join-code"
                 type="text"
                 className="clean-input"
                 style={{ width: '100%', marginBottom: '16px' }}
-                placeholder="Paste invitation code or link"
+                placeholder="Paste Workspace ID, invitation code, or link"
                 value={modalCode}
                 onChange={(e) => { setModalCode(e.target.value); setModalStatus(null) }}
                 autoComplete="off"

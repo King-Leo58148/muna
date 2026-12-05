@@ -14,7 +14,9 @@
   justify-content: space-between;
   color: #ffffff;
   background:
-    radial-gradient(ellipse at 25% 76%, #403271, transparent 60%), var(--night);
+    radial-gradient(ellipse at 25% 76%, #543787, transparent 65%),
+    radial-gradient(ellipse at 98% 6%, #344762, transparent 55%),
+    #171128;
 }
 
 .auth-story-content {

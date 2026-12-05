@@ -35,10 +35,11 @@ export function ensureWorkspaceBootstrap(db, {
     let organisation = db.prepare('SELECT * FROM organisations ORDER BY created_at ASC LIMIT 1').get()
     if (!organisation) {
       const orgId = 'ORG-DEFAULT'
+      const joinCode = `WS-${randomUUID().slice(0, 8).toUpperCase()}`
       db.prepare(`
-        INSERT INTO organisations (id, slug, name, created_at)
-        VALUES (?, ?, ?, ?)
-      `).run(orgId, orgSlug, orgName, now)
+        INSERT INTO organisations (id, slug, name, join_code, allow_workspace_join, created_at)
+        VALUES (?, ?, ?, ?, 1, ?)
+      `).run(orgId, orgSlug, orgName, joinCode, now)
       organisation = db.prepare('SELECT * FROM organisations WHERE id = ?').get(orgId)
     }
 

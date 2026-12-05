@@ -277,9 +277,9 @@ export default function Signup() {
             ) : (
               <Input
                 id="invitation-code"
-                label="Invitation code"
+                label="Invitation code or Workspace ID"
                 name="invitation"
-                placeholder="Paste your invitation code or link"
+                placeholder="Paste invitation code, Workspace ID (e.g. ORG-...), or link"
                 value={invitationCode}
                 onChange={(event) => { setInvitationCode(event.target.value); clearFieldError('invitationCode') }}
                 error={fieldErrors.invitationCode}
@@ -323,7 +323,10 @@ export default function Signup() {
           )}
           {joinedResult?.emailVerificationRequired && (
             <p className="auth-switch" role="status">
-              Check <strong>{email.trim()}</strong> for the verification code. <a href="/verify-email">Open the verification page</a> to enter it.
+              Check <strong>{email.trim()}</strong> for the verification code.{' '}
+              <a href={joinedResult.verificationToken ? `/verify-email#token=${encodeURIComponent(joinedResult.verificationToken)}` : '/verify-email'}>
+                Open the verification page
+              </a> to verify your email.
             </p>
           )}
           {joinedResult && (

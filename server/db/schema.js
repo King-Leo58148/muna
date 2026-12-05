@@ -212,6 +212,8 @@ export function applySchema(db) {
       id TEXT PRIMARY KEY,
       slug TEXT NOT NULL UNIQUE,
       name TEXT NOT NULL,
+      join_code TEXT UNIQUE,
+      allow_workspace_join INTEGER NOT NULL DEFAULT 1 CHECK (allow_workspace_join IN (0, 1)),
       created_at TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS users (

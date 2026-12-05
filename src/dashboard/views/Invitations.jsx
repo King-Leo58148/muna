@@ -12,7 +12,16 @@ const STATE_CLASSES = {
 
 // Receives the `dashboard` context bag from AdminDashboard.jsx.
 export default function Invitations({ dashboard }) {
-  const { invitations, search, activeInvites, createInvitation, revokeInvitation } = dashboard
+  const {
+    invitations,
+    search,
+    activeInvites,
+    activeOrg,
+    createInvitation,
+    revokeInvitation,
+    rotateWorkspaceJoinCode,
+    toggleWorkspaceJoin,
+  } = dashboard
   const [inviteType, setInviteType] = useState('code') // 'code' | 'email'
   const [email, setEmail] = useState('')
   const [role, setRole] = useState('Mentee')
@@ -23,6 +32,13 @@ export default function Invitations({ dashboard }) {
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [revokingId, setRevokingId] = useState(null)
+  const [togglingJoin, setTogglingJoin] = useState(false)
+  const [rotatingJoin, setRotatingJoin] = useState(false)
+
+  const workspaceJoinCode = activeOrg?.joinCode || ''
+  const workspaceJoinEnabled = activeOrg?.allowWorkspaceJoin !== false
+  const canManageWorkspaceJoin = activeOrg?.role === 'Owner' || activeOrg?.role === 'Admin'
+  const workspaceJoinUrl = workspaceJoinCode ? `${window.location.origin}/invite/${workspaceJoinCode}` : ''
 
   const filteredInvitations = useMemo(
     () => invitations.filter((invite) => `${invite.id} ${invite.email || ''} ${invite.role}`.toLowerCase().includes(search.toLowerCase())),
@@ -75,15 +91,82 @@ export default function Invitations({ dashboard }) {
     }
   }
 
+  const handleToggleWorkspaceJoin = async () => {
+    if (!toggleWorkspaceJoin) return
+    setError('')
+    setCopyMessage('')
+    setTogglingJoin(true)
+    try {
+      const next = await toggleWorkspaceJoin(!workspaceJoinEnabled)
+      setCopyMessage(next.allowWorkspaceJoin
+        ? 'Direct Workspace ID joining is now enabled.'
+        : 'Direct Workspace ID joining is now paused.')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setTogglingJoin(false)
+    }
+  }
+
+  const handleRotateWorkspaceJoin = async () => {
+    if (!rotateWorkspaceJoinCode) return
+    setError('')
+    setCopyMessage('')
+    setRotatingJoin(true)
+    try {
+      const next = await rotateWorkspaceJoinCode()
+      setCopyMessage(`Workspace Join ID updated to ${next.joinCode}.`)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setRotatingJoin(false)
+    }
+  }
+
   const inviteUrl = created?.token ? `${window.location.origin}/invite/${created.token}` : ''
 
   return (
     <>
       <div className="welcome-row">
-        <div><p className="eyebrow">ORGANISATION</p><h1>Invitations</h1><p className="subheading">Create invitation codes or email invites and track their use.</p></div>
+        <div><p className="eyebrow">ORGANISATION</p><h1>Invitations</h1><p className="subheading">Share your Workspace Join ID with first-time cohorts or create individual invitations.</p></div>
         <span className="header-count">{activeInvites} active</span>
       </div>
       {error && <p className="inline-message error-message" role="alert">{error}</p>}
+      {copyMessage && <p className="inline-message success-message" role="status">{copyMessage}</p>}
+      {workspaceJoinCode && (
+        <section className="panel workspace-join-panel" aria-label="Workspace Join ID">
+          <div className="workspace-join-body">
+            <div>
+              <div className="workspace-join-heading">
+                <h2>Workspace Join ID</h2>
+                <span className={`status-pill ${workspaceJoinEnabled ? 'status-published' : 'status-revoked'}`}>
+                  {workspaceJoinEnabled ? 'Open to first-timers' : 'Paused'}
+                </span>
+              </div>
+              <p>First-time mentees can paste this ID directly into the invitation code field during sign-up with no use cap.</p>
+            </div>
+            <div className="workspace-join-controls">
+              <code className="workspace-join-code">{workspaceJoinCode}</code>
+              <button type="button" className="button button-secondary" onClick={() => handleCopy(workspaceJoinCode, 'Workspace Join ID')}>
+                <Icon name="copy" size={15} /> Copy ID
+              </button>
+              <button type="button" className="button button-secondary" onClick={() => handleCopy(workspaceJoinUrl, 'Workspace join link')}>
+                <Icon name="copy" size={15} /> Copy link
+              </button>
+              {canManageWorkspaceJoin && (
+                <>
+                  <button type="button" className="button button-secondary" disabled={togglingJoin} onClick={handleToggleWorkspaceJoin}>
+                    {togglingJoin ? 'Saving…' : (workspaceJoinEnabled ? 'Pause joining' : 'Enable joining')}
+                  </button>
+                  <button type="button" className="button button-secondary" disabled={rotatingJoin} onClick={handleRotateWorkspaceJoin}>
+                    {rotatingJoin ? 'Resetting…' : 'Reset ID'}
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
       <div className="invite-layout">
         <section className="panel invite-panel">
           <div className="panel-heading"><div><h2>Create invitation</h2><p>Invitees join this organisation after accepting.</p></div></div>
@@ -102,7 +185,7 @@ export default function Invitations({ dashboard }) {
                 <label className="form-label">People who can join<input type="number" min="1" max="100" value={maxUses} onChange={(event) => setMaxUses(event.target.value)} /></label>
               )}
             </div>
-            <div className="invite-note"><Icon name="shield" size={15} /><span>Codes are kept secure and checked when someone joins. Email invites work only once.</span></div>
+            <div className="invite-note"><Icon name="shield" size={15} /><span>For unlimited cohorts (50+), share your Workspace Join ID above. Codes below support up to 100 uses and email invites work once.</span></div>
             <button type="submit" className="button button-primary" disabled={submitting}><Icon name="plus" size={16} /> {submitting ? 'Creating…' : 'Create invitation'}</button>
             {created && (
               <div className="invite-result" role="status">
@@ -118,7 +201,6 @@ export default function Invitations({ dashboard }) {
                 </div>
               </div>
             )}
-            {copyMessage && <p className="inline-message success-message" role="status">{copyMessage}</p>}
           </form>
         </section>
 

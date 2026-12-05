@@ -35,11 +35,14 @@ export function createMemberHandlers(db) {
       ORDER BY CASE m.role WHEN 'Owner' THEN 0 WHEN 'Admin' THEN 1 WHEN 'Mentor' THEN 2 ELSE 3 END, m.joined_at DESC
       LIMIT ? OFFSET ?
     `).all(...params, limit, offset)
+    const orgRow = db.prepare('SELECT join_code, allow_workspace_join FROM organisations WHERE id = ?').get(req.org.id)
     res.json({
       organisation: {
         id: req.org.id,
         slug: req.org.slug,
         name: req.org.name,
+        joinCode: orgRow?.join_code || req.org.id,
+        allowWorkspaceJoin: Boolean(orgRow?.allow_workspace_join ?? 1),
       },
       members: rows.map(memberFromRow),
       pagination: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) },

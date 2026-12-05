@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import Icon from '../DashboardIcon'
 import StatCard from '../components/StatCard'
 import AnswerTable from '../components/AnswerTable'
@@ -6,8 +7,23 @@ import WorkspaceOnboarding from '../components/WorkspaceOnboarding'
 // Receives the `dashboard` context bag from AdminDashboard.jsx.
 export default function Overview({ dashboard }) {
   const { answers, summary, pendingAnswers, unresolvedFlags, navigate, openQuestionModal, openTour, selectAnswer, admin } = dashboard
+  const [copiedId, setCopiedId] = useState(false)
+  const joinCode = dashboard.activeOrg?.joinCode || ''
+
+  const handleCopyJoinCode = async () => {
+    if (!joinCode) return
+    try {
+      await navigator.clipboard.writeText(joinCode)
+      setCopiedId(true)
+      window.setTimeout(() => setCopiedId(false), 2000)
+    } catch {
+      navigate('Invitations')
+    }
+  }
   // Round the scale up to a multiple of 4 so every quarter gridline label is an exact integer.
   const chartMax = Math.max(4, Math.ceil(Math.max(0, ...summary.weeklyActivity.map((item) => item.count)) / 4) * 4)
+  const activity = summary.weeklyActivity
+  const weeklyTotal = activity.reduce((total, day) => total + day.count, 0)
   const today = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(new Date())
   const firstName = (admin?.name || 'Admin').trim().split(/\s+/)[0]
   const hour = new Date().getHours()
@@ -15,8 +31,25 @@ export default function Overview({ dashboard }) {
 
   return (
     <>
-      <div className="welcome-row">
-        <div><p className="eyebrow">{today.toUpperCase()}</p><h1>{greeting}, {firstName} <span>✦</span></h1><p className="subheading">Here&apos;s what&apos;s happening with your assessments today.</p></div>
+      <div className="welcome-row overview-welcome">
+        <div>
+          <p className="eyebrow">{today}</p>
+          <h1>{greeting}, {firstName}</h1>
+          <div className="overview-org-meta">
+            <p className="subheading">{dashboard.activeOrg?.name || "Muna Workspace"}</p>
+            {joinCode && (
+              <button
+                type="button"
+                className="workspace-id-pill"
+                onClick={handleCopyJoinCode}
+                title="Copy Workspace ID so first-time mentees can enter it as their invitation code"
+              >
+                <Icon name="copy" size={13} />
+                <span>Workspace ID: <strong>{joinCode}</strong>{copiedId ? ' (Copied)' : ''}</span>
+              </button>
+            )}
+          </div>
+        </div>
         <div className="welcome-actions">
           <button type="button" className="button button-secondary" onClick={openTour}>Workspace tour</button>
           <button className="button button-primary" onClick={() => { navigate('Question bank'); openQuestionModal() }}><Icon name="plus" size={17} /> Create question</button>
@@ -31,11 +64,20 @@ export default function Overview({ dashboard }) {
       <WorkspaceOnboarding dashboard={dashboard} />
       <div className="overview-grid">
         <section className="panel activity-panel">
-          <div className="panel-heading"><div><h2>Assessment activity</h2><p>Submissions over the past week</p></div><span className="chart-range">Last 7 days</span></div>
-          <div className="chart" role="img" aria-label="Bar chart showing assessment activity across the week">
-            <div className="chart-grid"><span>{chartMax}</span><span>{chartMax * 0.75}</span><span>{chartMax * 0.5}</span><span>{chartMax * 0.25}</span><span>0</span></div>
-            <div className="chart-bars">{summary.weeklyActivity.map(({ day, count }) => <div className="chart-column" key={day}><div className="bar-track"><span className="bar" style={{ height: `${count === 0 ? 2 : Math.max(8, count / chartMax * 100)}%` }} /></div><span className="chart-day">{day}</span></div>)}</div>
-          </div>
+          <div className="panel-heading"><div><h2>Assessment activity</h2><p><strong>{weeklyTotal.toLocaleString()}</strong> submissions in the last 7 days</p></div></div>
+          {activity.length > 0 && (
+            <div className="chart" role="img" aria-label={activity.map(({ day, count }) => `${day}: ${count}`).join(', ')}>
+              <div className="chart-grid" aria-hidden="true"><span>{chartMax}</span><span>{chartMax * 0.75}</span><span>{chartMax * 0.5}</span><span>{chartMax * 0.25}</span><span>0</span></div>
+              <div className="chart-bars" aria-hidden="true">
+                {activity.map(({ day, count }) => (
+                  <div className="chart-column" key={day} title={`${day}: ${count}`}>
+                    <div className="bar-track"><span className="bar" style={{ height: `${count / chartMax * 100}%` }} /></div>
+                    <span className="chart-day">{day}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </section>
         <section className="panel attention-panel">
           <div className="panel-heading"><div><h2>Needs your attention</h2><p>Items waiting for a review</p></div><span className="attention-count">{pendingAnswers + unresolvedFlags}</span></div>

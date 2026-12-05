@@ -31,6 +31,7 @@ export function useWorkspaceAuth(orgSlug = '', { applyDashboardData, clearDomain
     typeof navigator !== 'undefined' ? navigator.onLine === false : false
   ))
   const authStatusRef = useRef(authStatus)
+  const reconnecting = useRef(false)
 
   useEffect(() => {
     authStatusRef.current = authStatus
@@ -158,7 +159,6 @@ export function useWorkspaceAuth(orgSlug = '', { applyDashboardData, clearDomain
             setApiError('Connection lost. Reconnecting automatically…')
           } else {
             setApiError(error.message)
-            setAuthStatus('unauthenticated')
           }
           return
         }
@@ -171,6 +171,8 @@ export function useWorkspaceAuth(orgSlug = '', { applyDashboardData, clearDomain
   }, [syncWorkspaceSession])
 
   const retryConnection = useCallback(async () => {
+    if (reconnecting.current) return
+    reconnecting.current = true
     try {
       if (authStatusRef.current === 'authenticated') {
         const data = await loadDashboardData()
@@ -184,6 +186,8 @@ export function useWorkspaceAuth(orgSlug = '', { applyDashboardData, clearDomain
       if (!isNetworkError(error) && !(error.status >= 500)) {
         handleApiError(error)
       }
+    } finally {
+      reconnecting.current = false
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [applyDashboardData, syncWorkspaceSession])
@@ -194,7 +198,7 @@ export function useWorkspaceAuth(orgSlug = '', { applyDashboardData, clearDomain
     const onOnline = () => { retryConnection() }
     window.addEventListener('offline', onOffline)
     window.addEventListener('online', onOnline)
-    const timer = connectionLost ? window.setInterval(retryConnection, 5000) : null
+    const timer = connectionLost ? window.setInterval(retryConnection, 30_000) : null
     return () => {
       window.removeEventListener('offline', onOffline)
       window.removeEventListener('online', onOnline)
@@ -214,6 +218,32 @@ export function useWorkspaceAuth(orgSlug = '', { applyDashboardData, clearDomain
     setActiveOrganisationId(organisation.id)
     if (orgSlug) window.history.pushState({}, '', `/o/${encodeURIComponent(organisation.slug)}`)
     applyDashboardData(await loadDashboardData())
+  }
+
+  function syncWorkspaceJoinState(nextState) {
+    if (!activeOrg?.id) return
+    const updatedFields = {
+      joinCode: nextState.joinCode,
+      allowWorkspaceJoin: Boolean(nextState.allowWorkspaceJoin),
+    }
+    setActiveOrg((prev) => (prev && prev.id === activeOrg.id ? { ...prev, ...updatedFields } : prev))
+    setOrganisations((prev) => prev.map((org) => (org.id === activeOrg.id ? { ...org, ...updatedFields } : org)))
+  }
+
+  async function rotateWorkspaceJoinCode() {
+    const result = await apiRequest('/organisations/join-code/rotate', { method: 'POST', csrfToken })
+    syncWorkspaceJoinState(result)
+    return result
+  }
+
+  async function toggleWorkspaceJoin(allowWorkspaceJoin) {
+    const result = await apiRequest('/organisations/join-code', {
+      method: 'PATCH',
+      body: { allowWorkspaceJoin: Boolean(allowWorkspaceJoin) },
+      csrfToken,
+    })
+    syncWorkspaceJoinState(result)
+    return result
   }
 
   async function createOrganisation(name) {
@@ -359,5 +389,7 @@ export function useWorkspaceAuth(orgSlug = '', { applyDashboardData, clearDomain
     handleResendVerification,
     selectOrganisation,
     createOrganisation,
+    rotateWorkspaceJoinCode,
+    toggleWorkspaceJoin,
   }
 }
