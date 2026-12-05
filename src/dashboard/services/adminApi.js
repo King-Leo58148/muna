@@ -43,7 +43,7 @@ async function apiRequest(path, { method = 'GET', body, csrfToken, organisationI
   // an invitation is idempotent, so a laggy network retries instead of failing.
   const authCriticalPost = method === 'POST' && /^(\/auth\/|\/invitations\/)/.test(path)
   const canRetry = retryOnNetwork ?? (method === 'GET' || method === 'HEAD' || authCriticalPost)
-  const maxAttempts = canRetry ? RETRY_DELAYS_MS.length + 1 : 1
+  const maxAttempts = canRetry ? RETRY_DELAYS_MS.length + 1 : 2
 
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     let response
@@ -55,7 +55,7 @@ async function apiRequest(path, { method = 'GET', body, csrfToken, organisationI
         body: body === undefined ? undefined : JSON.stringify(body),
       })
     } catch {
-      if (attempt < maxAttempts - 1) {
+      if (canRetry && attempt < maxAttempts - 1) {
         await sleep(RETRY_DELAYS_MS[attempt])
         continue
       }
@@ -71,10 +71,12 @@ async function apiRequest(path, { method = 'GET', body, csrfToken, organisationI
       // Only trust a string message; hosts such as Vercel answer with `error: { code, message }` objects.
       const serverMessage = typeof payload.error === 'string' ? payload.error : ''
       const platformServerError = response.status >= 500 && !serverMessage
-      if (
-        attempt < maxAttempts - 1
-        && ((canRetry && RETRYABLE_SERVER_STATUSES.has(response.status)) || TRANSIENT_STATUSES.has(response.status) || platformServerError)
-      ) {
+      const safeToRetry =
+        (canRetry && RETRYABLE_SERVER_STATUSES.has(response.status))
+        || response.status === 502
+        || response.status === 503
+        || (response.status === 500 && !serverMessage)
+      if (attempt < maxAttempts - 1 && safeToRetry) {
         await sleep(RETRY_DELAYS_MS[attempt])
         continue
       }
