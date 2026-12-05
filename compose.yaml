@@ -1,0 +1,28 @@
+# Start everything with:  docker compose --env-file .env.production up -d --build
+# (Podman works too:      podman compose --env-file .env.production up -d --build)
+services:
+  muna:
+    build: .
+    restart: unless-stopped
+    env_file: .env.production
+    environment:
+      OLLAMA_URL: http://ollama:11434
+    ports:
+      - "127.0.0.1:3001:3001"   # put your HTTPS reverse proxy (Caddy/Nginx) in front of this
+    volumes:
+      - muna-data:/data
+    depends_on:
+      - ollama
+
+  # Free, open-source AI for "Generate with AI". Needs about 2 GB of free RAM.
+  ollama:
+    image: docker.io/ollama/ollama:latest
+    restart: unless-stopped
+    volumes:
+      - ollama-models:/root/.ollama
+    # Download the small model on first start, then keep serving.
+    entrypoint: ["/bin/sh", "-c", "ollama serve & sleep 5 && ollama pull qwen2.5:1.5b; wait"]
+
+volumes:
+  muna-data:
+  ollama-models:

@@ -5,7 +5,7 @@ export default function SecuritySection() {
     <section id="security" className="security-section">
       <div className="content-wrap">
         <div className="section-header">
-          <div className="section-badge">PRD Section 8 Standard</div>
+          <div className="section-badge">Exam security</div>
           <h2 className="section-title">Layered, Honest Exam Security</h2>
           <p className="section-desc">
             We never market deceptive "cheat-proof" illusions. Muna uses explicit server-side policies 
@@ -38,6 +38,10 @@ export default function SecuritySection() {
               </li>
               <li className="sec-list-item">
                 <CheckCircle2 size={16} />
+                <span>Paste, duplicate-tab and second-device use flagged for review</span>
+              </li>
+              <li className="sec-list-item">
+                <CheckCircle2 size={16} />
                 <span>Answer keys never shipped to client bundle</span>
               </li>
             </ul>
@@ -55,11 +59,11 @@ export default function SecuritySection() {
             <ul className="sec-list">
               <li className="sec-list-item">
                 <CheckCircle2 size={16} />
-                <span>Restricts secondary monitors and virtual machines</span>
+                <span>Kiosk window with switching to other apps disabled</span>
               </li>
               <li className="sec-list-item">
                 <CheckCircle2 size={16} />
-                <span>Blocks screen recorders, Zoom, Discord, and Telegram</span>
+                <span>Ordinary browsers rejected via server-verified SEB key hashes</span>
               </li>
               <li className="sec-list-item">
                 <CheckCircle2 size={16} />

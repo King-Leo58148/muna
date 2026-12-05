@@ -1,70 +1,101 @@
 import { useState } from 'react'
 import Button from '../components/ui/Button'
 import Input from '../components/ui/Input'
-import { ShieldCheck } from '../icons'
-import { isSupabaseConfigured, supabase } from '../lib/supabase'
-import { useAuth } from '../lib/authContext'
+import Brand from '../components/ui/Brand'
+import SsoButtons from '../components/ui/SsoButtons'
+import apiRequest, { cacheCsrfToken, requestCsrfToken } from '../dashboard/services/adminApi'
+
+/** Only same-site paths are accepted as a post-login destination. */
+function readReturnTo() {
+  const value = new URLSearchParams(window.location.search).get('returnTo') || ''
+  return /^\/(?![/\\])[^\s\\]*$/.test(value) ? value : ''
+}
+
+function readOAuthError() {
+  const message = new URLSearchParams(window.location.hash.slice(1)).get('oauth_error') || ''
+  if (message) window.history.replaceState(null, '', window.location.pathname + window.location.search)
+  return message
+}
 
 export default function Login() {
-  const { refreshMemberships } = useAuth()
-  const [notice, setNotice] = useState('')
+  const [returnTo] = useState(readReturnTo)
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [initialOAuthError] = useState(readOAuthError)
+  const [notice, setNotice] = useState(initialOAuthError)
+  const [noticeIsError, setNoticeIsError] = useState(Boolean(initialOAuthError))
+  const [fieldErrors, setFieldErrors] = useState({})
+  const [unverifiedUser, setUnverifiedUser] = useState(false)
+  const [devVerifyToken, setDevVerifyToken] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [resending, setResending] = useState(false)
 
   const handleSubmit = async (event) => {
     event.preventDefault()
-    if (!isSupabaseConfigured || !supabase) {
-      setNotice('Supabase is not configured yet. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to .env.local.')
-      return
-    }
-
-    const formData = new FormData(event.currentTarget)
-    const email = String(formData.get('email') || '').trim()
-    const password = String(formData.get('password') || '')
-
-    setSubmitting(true)
     setNotice('')
-
+    setNoticeIsError(false)
+    setFieldErrors({})
+    setUnverifiedUser(false)
+    setDevVerifyToken('')
+    setSubmitting(true)
     try {
-      const { data, error } = await supabase.auth.signInWithPassword({ email, password })
-      if (error) {
-        setNotice(error.message)
+      const { csrfToken } = await requestCsrfToken()
+      const data = await apiRequest('/auth/login', {
+        method: 'POST',
+        body: { email, password },
+        csrfToken,
+      })
+      cacheCsrfToken(data.csrfToken)
+      if (!data.user?.emailVerified) {
+        setUnverifiedUser(true)
+        setNotice('Verify your email address before opening your workspace.')
         return
       }
-
-      let memberships = await refreshMemberships()
-
-      // Complete pending mentor organisation creation if user confirmed email after signup
-      const pendingOrg = data.user?.user_metadata?.pending_org_name
-      if (memberships.length === 0 && pendingOrg) {
-        const { error: orgError } = await supabase.rpc('create_organisation', {
-          org_name: pendingOrg,
-        })
-        if (!orgError) {
-          await supabase.auth.updateUser({ data: { pending_org_name: null } })
-          memberships = await refreshMemberships()
-        }
+      if (returnTo) {
+        window.location.assign(returnTo)
+        return
       }
-
-      const primaryRole = memberships[0]?.role
-      if (primaryRole === 'mentee') {
-        window.location.href = '/#/learner'
-      } else {
-        window.location.href = '/#/dashboard'
+      const org = data.organisation || data.organisations?.[0]
+      if (org && ['Owner', 'Admin', 'Mentor'].includes(org.role)) {
+        window.location.assign(`/o/${encodeURIComponent(org.slug)}`)
+        return
       }
-    } catch (err) {
-      setNotice(err?.message || 'Unable to log in right now.')
+      if (org?.menteeId) {
+        window.location.assign(`/#/learner/${encodeURIComponent(org.menteeId)}`)
+        return
+      }
+      window.location.assign('/#/learner')
+    } catch (error) {
+      setNotice(error.message)
+      setNoticeIsError(true)
+      if (error.field) setFieldErrors({ [error.field]: error.message })
     } finally {
       setSubmitting(false)
+    }
+  }
+
+  const handleResend = async () => {
+    setResending(true)
+    try {
+      const { csrfToken } = await requestCsrfToken()
+      const data = await apiRequest('/auth/resend-verification', { method: 'POST', csrfToken })
+      if (data.verificationToken) {
+        setDevVerifyToken(data.verificationToken)
+      }
+      setNotice('Verification email re-issued. Check your inbox or click verify below.')
+      setNoticeIsError(false)
+    } catch (error) {
+      setNotice(error.message)
+      setNoticeIsError(true)
+    } finally {
+      setResending(false)
     }
   }
 
   return (
     <main className="auth-page">
       <section className="auth-story" aria-label="About Muna">
-        <a className="auth-brand" href="/" aria-label="Muna home">
-          <span className="brand-icon-box"><ShieldCheck size={22} /></span>
-          <span>MUNA</span>
-        </a>
+        <Brand className="auth-brand" />
         <div className="auth-story-content">
           <span className="auth-kicker">Welcome back</span>
           <h1>Your next great assessment starts here.</h1>
@@ -83,20 +114,57 @@ export default function Login() {
 
       <section className="auth-panel">
         <div className="auth-form-wrap login-form-wrap">
-          <a className="auth-mobile-brand" href="/" aria-label="Muna home">
-            <span className="brand-icon-box"><ShieldCheck size={22} /></span>
-            <span>MUNA</span>
-          </a>
+          <Brand className="auth-mobile-brand" />
           <p className="auth-eyebrow">Good to see you again</p>
           <h2>Log in to Muna</h2>
           <p className="auth-description">Enter your details to access your organisation workspace.</p>
 
+          <SsoButtons returnTo={returnTo} divider="or log in with email" />
+
           <form className="auth-form" onSubmit={handleSubmit}>
-            <Input id="login-email" label="Email address" name="email" type="email" autoComplete="email" placeholder="you@example.com" required />
-            <Input id="login-password" label="Password" name="password" type="password" autoComplete="current-password" placeholder="Enter your password" required />
-            {notice && <p className="auth-notice" role="status">{notice}</p>}
+            <Input
+              id="login-email"
+              label="Email address"
+              name="email"
+              type="email"
+              autoComplete="email"
+              placeholder="you@example.com"
+              value={email}
+              onChange={(event) => { setEmail(event.target.value); setFieldErrors({}) }}
+              error={fieldErrors.email}
+              required
+            />
+            <Input
+              id="login-password"
+              label="Password"
+              name="password"
+              type="password"
+              autoComplete="current-password"
+              placeholder="Enter your password"
+              value={password}
+              onChange={(event) => { setPassword(event.target.value); setFieldErrors({}) }}
+              error={fieldErrors.password}
+              required
+            />
+            <a className="auth-forgot-link" href="/forgot-password">Forgot password?</a>
+            {notice && !Object.keys(fieldErrors).length && (
+              <p className={`auth-notice${noticeIsError ? ' auth-notice-error' : ''}`} role={noticeIsError ? 'alert' : 'status'}>{notice}</p>
+            )}
+            {unverifiedUser && (
+              <div style={{ display: 'grid', gap: '8px' }}>
+                <Button className="auth-submit" type="button" variant="secondary" disabled={resending} onClick={handleResend}>
+                  {resending ? 'Sending…' : 'Resend verification email'}
+                </Button>
+                <a
+                  className="auth-home-link"
+                  href={devVerifyToken ? `/verify-email?token=${encodeURIComponent(devVerifyToken)}` : '/verify-email'}
+                >
+                  Open email verification page
+                </a>
+              </div>
+            )}
             <Button className="auth-submit" type="submit" disabled={submitting}>
-              {submitting ? 'Logging in...' : 'Log in'}
+              {submitting ? 'Logging in…' : 'Log in'}
             </Button>
           </form>
 

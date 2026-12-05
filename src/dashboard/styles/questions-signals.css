@@ -1,0 +1,158 @@
+.upload-box {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 15px;
+  border: 1px dashed #d9d8ed;
+  border-radius: 8px;
+  background: #fbfaff;
+}
+
+.upload-icon {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 9px;
+  background: #eeedff;
+  color: #6b60d0;
+}
+
+.upload-copy {
+  flex: 1;
+}
+
+.upload-copy strong {
+  color: #414257;
+  font-size: 13px;
+}
+
+.upload-copy p {
+  margin: 4px 0 0;
+  color: #9698a8;
+  font-size: 12.5px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+
+.inline-message {
+  margin: 10px 0 0;
+  font-size: 12.5px;
+}
+
+.success-message {
+  color: #398764;
+}
+
+.error-message {
+  color: #bd5b58;
+}
+
+.question-list-heading {
+  margin-top: 22px;
+}
+
+.muted-count {
+  margin-left: 5px;
+  color: #a0a2b0;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.question-title {
+  display: grid;
+  gap: 4px;
+  max-width: 450px;
+  white-space: normal;
+}
+
+.question-title strong {
+  color: #45465a;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.question-id {
+  color: #a0a2b0;
+  font-size: 13px;
+}
+
+.signal-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 200px;
+  white-space: normal;
+}
+
+.signal-copy strong {
+  color: #595a6d;
+  font-size: 12.5px;
+  font-weight: 550;
+}
+
+.signal-copy small {
+  color: #a0a2b0;
+  font-size: 13.5px;
+}
+
+.small-button {
+  min-height: 28px;
+  padding: 0 9px;
+  border-color: #eceef3;
+  background: #fff;
+  color: #6460b2;
+  font-size: 13.5px;
+}
+
+.small-button:hover {
+  background: #f8f7ff;
+}
+
+.integrity-notice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border: 1px solid #f1e6d3;
+  border-radius: 8px;
+  background: #fffaf1;
+}
+
+.notice-icon {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 8px;
+  background: #fff1d9;
+  color: #c18b3c;
+}
+
+.integrity-notice p {
+  margin: 0;
+  color: #937d5d;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.integrity-notice strong {
+  color: #80673f;
+}
+
+.empty-row {
+  padding: 30px 12px;
+  color: #999bab;
+  text-align: center;
+}

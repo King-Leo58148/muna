@@ -1,0 +1,253 @@
+.assessment-modal {
+  display: flex;
+  max-height: min(88vh, 760px);
+  flex-direction: column;
+}
+
+.assessment-modal .modal-heading {
+  flex: 0 0 auto;
+}
+
+.assessment-modal form {
+  min-height: 0;
+  overflow: auto;
+  padding-right: 3px;
+}
+
+.assessment-modal .modal-heading .icon-button {
+  font-size: 20px;
+}
+
+.assessment-optional {
+  color: #9a9baa;
+  font-weight: 400;
+}
+
+.assessment-choice-group {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.assessment-choice-group legend {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  margin-bottom: 4px;
+  color: #55576b;
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.assessment-choice-group legend span {
+  color: #8c8e9e;
+  font-weight: 400;
+}
+
+.assessment-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 10px;
+  border: 1px solid #ececf2;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.assessment-choice-selected {
+  border-color: #b6b0f1;
+  background: #faf9ff;
+}
+
+.assessment-choice input {
+  width: 14px;
+  height: 14px;
+  margin: 1px 0 0;
+  accent-color: #655bd4;
+}
+
+.assessment-choice span {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.assessment-choice strong {
+  color: #55576a;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.assessment-choice small {
+  color: #989aaa;
+  font-size: 13.5px;
+}
+
+.assessment-choice-empty,
+.assessment-draft-note {
+  margin: 0;
+  color: #85879a;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.assessment-draft-note {
+  padding: 9px 11px;
+  border-radius: 7px;
+  background: #f7f6ff;
+  color: #69638f;
+}
+
+@media (max-width: 900px) {
+  .assessment-row {
+    grid-template-columns: minmax(180px, 1.5fr) minmax(110px, .8fr) minmax(110px, .7fr) auto;
+    gap: 11px;
+  }
+}
+
+@media (max-width: 700px) {
+  .assessment-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .assessment-assignees,
+  .assessment-attempts {
+    grid-column: 1;
+  }
+
+  .assessment-assignees {
+    grid-row: 2;
+  }
+
+  .assessment-attempts {
+    grid-row: 3;
+  }
+
+  .assessment-actions {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+    align-self: center;
+  }
+}
+
+@media (max-width: 560px) {
+  .assessment-stats {
+    gap: 8px;
+  }
+
+  .assessment-stat {
+    min-height: 65px;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 4px;
+    padding: 10px;
+  }
+
+  .assessment-stat span {
+    font-size: 13.5px;
+  }
+
+  .assessment-stat strong {
+    font-size: 19px;
+  }
+
+  .assessment-row {
+    gap: 10px;
+  }
+
+  .assessment-modal {
+    max-height: 92vh;
+    padding: 17px;
+  }
+
+  .assessment-data-note {
+    text-align: left;
+  }
+}
+
+.assessment-delivery-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 9px;
+}
+
+.assessment-delivery-tags span {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #f3f4fa;
+  color: #64677b;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.assessment-window-meta,
+.assessment-grants-count {
+  display: block;
+  margin-top: 5px;
+  color: #77798b;
+  font-size: 13.5px;
+}
+
+.assessment-rules-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.assessment-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+
+.extra-grants-history {
+  display: grid;
+  gap: 4px;
+  margin-top: 10px;
+  padding: 10px;
+  border-radius: 7px;
+  background: #f7f8fc;
+  font-size: 12.5px;
+  color: #55576b;
+}
+
+@media (max-width: 600px) {
+  .assessment-rules-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.assessment-proctoring {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-md);
+}
+
+.assessment-proctoring legend {
+  padding: 0 6px;
+  font-weight: 700;
+}
+
+.assessment-question-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.assessment-question-filter { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 10px; }
+.assessment-question-filter select,
+.assessment-question-filter input { min-height: 34px; padding: 0 10px; border: 1px solid var(--rule, #e5dff0); border-radius: 8px; background: #fff; font: inherit; font-size: 13.5px; }
+.assessment-question-filter input { flex: 1 1 160px; }

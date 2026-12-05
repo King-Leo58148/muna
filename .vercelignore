@@ -1,0 +1,10 @@
+node_modules
+dist
+data
+data-old
+.env
+.env.*
+!.env.example
+*.sqlite
+*.sqlite-*
+recordings

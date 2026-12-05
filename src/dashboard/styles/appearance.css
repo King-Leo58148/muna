@@ -1,0 +1,413 @@
+/* Dashboard appearance preferences (theme, accent, density, font scale, motion) & reconnect bar */
+
+.reconnect-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 30px;
+  background: #fff7e6;
+  border-bottom: 1px solid #f4d69a;
+  color: #7d4e08;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.reconnect-banner-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Appearance modal */
+.appearance-modal {
+  width: min(100%, 540px);
+}
+
+.appearance-groups {
+  display: grid;
+  gap: 18px;
+  margin-bottom: 18px;
+}
+
+.appearance-group {
+  display: grid;
+  gap: 8px;
+}
+
+.appearance-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink2);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.appearance-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.appearance-choice {
+  display: grid;
+  gap: 3px;
+  padding: 11px 12px;
+  text-align: left;
+  border: 1px solid #e5e4f0;
+  border-radius: 10px;
+  background: #fafafe;
+  color: #2f3044;
+  cursor: pointer;
+}
+
+.appearance-choice strong {
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.appearance-choice small {
+  color: #77798e;
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+
+.appearance-choice.selected {
+  border-color: var(--accent);
+  background: var(--accent-light);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.appearance-swatch-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.appearance-swatch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 9px 10px;
+  border: 1px solid #e5e4f0;
+  border-radius: 9px;
+  background: #fff;
+  color: #35374a;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.appearance-swatch.selected {
+  border-color: var(--accent);
+  background: var(--accent-light);
+  color: var(--accent);
+}
+
+.swatch-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.appearance-row-split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.appearance-segmented {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 3px;
+  border: 1px solid #e5e4f0;
+  border-radius: 9px;
+  background: #f5f4fb;
+  gap: 3px;
+}
+
+.appearance-segmented button {
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #5b5e73;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.appearance-segmented button.active {
+  background: #fff;
+  color: var(--accent);
+  box-shadow: 0 1px 3px rgba(24, 20, 48, 0.08);
+}
+
+.appearance-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid #e5e4f0;
+  border-radius: 10px;
+  background: #fafafe;
+  cursor: pointer;
+}
+
+.appearance-toggle span {
+  display: grid;
+  gap: 2px;
+}
+
+.appearance-toggle strong {
+  font-size: 13.5px;
+  color: #2f3044;
+}
+
+.appearance-toggle small {
+  font-size: 13px;
+  color: #77798e;
+}
+
+.appearance-toggle input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+
+/* Accent palettes scoped to dashboard shell */
+.app-shell[data-accent='ocean'] {
+  --accent: #0f5c8c;
+  --accent-hover: #0a466c;
+  --accent-light: rgba(15, 92, 140, 0.1);
+  --accent-border: rgba(15, 92, 140, 0.3);
+}
+
+.app-shell[data-accent='emerald'] {
+  --accent: #1b6b4b;
+  --accent-hover: #145239;
+  --accent-light: rgba(27, 107, 75, 0.1);
+  --accent-border: rgba(27, 107, 75, 0.3);
+}
+
+.app-shell[data-accent='amber'] {
+  --accent: #b45309;
+  --accent-hover: #92400e;
+  --accent-light: rgba(180, 83, 9, 0.11);
+  --accent-border: rgba(180, 83, 9, 0.32);
+}
+
+.app-shell[data-accent]:not([data-accent='violet']) .button-primary {
+  background: var(--accent);
+  box-shadow: 0 6px 16px -6px rgba(15, 23, 42, 0.35);
+}
+
+.app-shell[data-accent]:not([data-accent='violet']) .button-primary:hover {
+  background: var(--accent-hover);
+}
+
+/* Density & Font scale */
+.app-shell[data-density='compact'] .content-area {
+  padding: 14px 24px 12px;
+}
+
+.app-shell[data-density='compact'] .welcome-row {
+  margin-bottom: 12px;
+}
+
+.app-shell[data-density='compact'] .stat-grid {
+  gap: 9px;
+  margin-bottom: 10px;
+}
+
+.app-shell[data-density='compact'] .stat-card {
+  padding: 12px;
+}
+
+.app-shell[data-density='compact'] .activity-panel,
+.app-shell[data-density='compact'] .attention-panel,
+.app-shell[data-density='compact'] .recent-panel,
+.app-shell[data-density='compact'] .table-panel,
+.app-shell[data-density='compact'] .question-panel {
+  padding: 13px;
+}
+
+.app-shell[data-density='compact'] .onboarding-steps {
+  padding: 12px;
+  gap: 9px;
+}
+
+.app-shell[data-density='compact'] .onboarding-step {
+  padding: 11px;
+}
+
+.app-shell[data-density='compact'] table td {
+  padding: 8px 9px;
+}
+
+.app-shell[data-font-scale='large'] {
+  font-size: 15.5px;
+}
+
+.app-shell[data-font-scale='large'] .subheading,
+.app-shell[data-font-scale='large'] .stat-label {
+  font-size: 15px;
+}
+
+.app-shell[data-font-scale='large'] .button,
+.app-shell[data-font-scale='large'] .nav-item {
+  font-size: 13px;
+}
+
+.app-shell[data-motion='reduced'],
+.app-shell[data-motion='reduced'] * {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* Dark theme */
+.app-shell[data-theme='dark'] {
+  --field: #12101d;
+  --field2: #1b172c;
+  --surface: #181526;
+  --ink: #f2effa;
+  --ink2: #c5bfd8;
+  --ink-muted: #9891b4;
+  --rule: #2d2846;
+  --rule-strong: #413a62;
+  color: var(--ink);
+  background:
+    radial-gradient(1100px 480px at 85% -120px, rgba(124, 107, 255, 0.14), transparent 70%),
+    #12101d;
+}
+
+.app-shell[data-theme='dark'] .topbar {
+  background: rgba(24, 21, 38, 0.84);
+  border-bottom-color: var(--rule);
+}
+
+.app-shell[data-theme='dark'] .breadcrumb strong,
+.app-shell[data-theme='dark'] .panel-heading h2,
+.app-shell[data-theme='dark'] .stat-value,
+.app-shell[data-theme='dark'] .attention-item strong,
+.app-shell[data-theme='dark'] .onboarding-step h3,
+.app-shell[data-theme='dark'] .modal-heading h2,
+.app-shell[data-theme='dark'] .answer-detail strong,
+.app-shell[data-theme='dark'] .help-topic strong,
+.app-shell[data-theme='dark'] .appearance-choice,
+.app-shell[data-theme='dark'] .appearance-toggle strong,
+.app-shell[data-theme='dark'] .tour-bullets li {
+  color: var(--ink);
+}
+
+.app-shell[data-theme='dark'] .welcome-row h1 {
+  background: linear-gradient(90deg, #ffffff 0%, #c9f6a8 120%);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
+.app-shell[data-theme='dark'] .panel,
+.app-shell[data-theme='dark'] .stat-card,
+.app-shell[data-theme='dark'] .onboarding-card,
+.app-shell[data-theme='dark'] .onboarding-step,
+.app-shell[data-theme='dark'] .modal-card,
+.app-shell[data-theme='dark'] .help-topic,
+.app-shell[data-theme='dark'] .appearance-choice,
+.app-shell[data-theme='dark'] .appearance-swatch,
+.app-shell[data-theme='dark'] .appearance-toggle,
+.app-shell[data-theme='dark'] .button-secondary,
+.app-shell[data-theme='dark'] .select-button,
+.app-shell[data-theme='dark'] .icon-button,
+.app-shell[data-theme='dark'] .logout-button {
+  background: #1c182c;
+  border-color: var(--rule);
+  color: var(--ink2);
+}
+
+.app-shell[data-theme='dark'] .onboarding-steps,
+.app-shell[data-theme='dark'] .onboarding-collapsed-bar,
+.app-shell[data-theme='dark'] .tour-bullets,
+.app-shell[data-theme='dark'] .answer-detail,
+.app-shell[data-theme='dark'] .appearance-segmented {
+  background: #151223;
+  border-color: var(--rule);
+}
+
+.app-shell[data-theme='dark'] .onboarding-step.is-done {
+  background: #142420;
+  border-color: #245744;
+}
+
+.app-shell[data-theme='dark'] .appearance-segmented button {
+  color: var(--ink2);
+}
+
+.app-shell[data-theme='dark'] .appearance-segmented button.active {
+  background: #27223e;
+  color: #fff;
+}
+
+.app-shell[data-theme='dark'] .search-box,
+.app-shell[data-theme='dark'] .form-label input,
+.app-shell[data-theme='dark'] .form-label textarea,
+.app-shell[data-theme='dark'] .form-label select,
+.app-shell[data-theme='dark'] input,
+.app-shell[data-theme='dark'] select,
+.app-shell[data-theme='dark'] textarea {
+  background: #131020;
+  border-color: var(--rule-strong);
+  color: var(--ink);
+}
+
+.app-shell[data-theme='dark'] .search-box input {
+  border: 0;
+  background: transparent;
+}
+
+.app-shell[data-theme='dark'] table thead th {
+  background: #151223;
+  color: var(--ink-muted);
+}
+
+.app-shell[data-theme='dark'] table td {
+  border-bottom-color: var(--rule);
+  color: var(--ink2);
+}
+
+.app-shell[data-theme='dark'] .attention-item {
+  border-bottom-color: var(--rule);
+}
+
+.app-shell[data-theme='dark'] .workspace-footer {
+  border-top-color: var(--rule);
+  color: var(--ink-muted);
+}
+
+.app-shell[data-theme='dark'] .reconnect-banner {
+  background: #2d2210;
+  border-bottom-color: #694b19;
+  color: #f9d58b;
+}
+
+/* High contrast theme */
+.app-shell[data-theme='contrast'] {
+  --ink: #0f0d1a;
+  --ink2: #242038;
+  --ink-muted: #423c5c;
+  --rule: #9c94b8;
+  --rule-strong: #5d5480;
+}
+
+.app-shell[data-theme='contrast'] .panel,
+.app-shell[data-theme='contrast'] .stat-card,
+.app-shell[data-theme='contrast'] .onboarding-card,
+.app-shell[data-theme='contrast'] .onboarding-step,
+.app-shell[data-theme='contrast'] .button-secondary,
+.app-shell[data-theme='contrast'] .topbar,
+.app-shell[data-theme='contrast'] .search-box {
+  border-width: 1.5px;
+  border-color: #6b638f;
+}

@@ -1,5 +1,6 @@
+import Brand from './ui/Brand'
 import { useEffect, useState } from 'react'
-import { ShieldCheck, Menu, X } from '../icons'
+import { Menu, X } from '../icons'
 
 export default function Navbar({ onOpenModal }) {
   const [menuOpen, setMenuOpen] = useState(false)
@@ -18,21 +19,13 @@ export default function Navbar({ onOpenModal }) {
   return (
     <header className="navbar">
       <div className="content-wrap nav-content">
-        <div className="brand-group">
-          <div className="brand-icon-box">
-            <ShieldCheck size={22} />
-          </div>
-          <div>
-            <div className="brand-title">MUNA</div>
-            <div className="brand-tag">Assessment Platform</div>
-          </div>
-        </div>
+        <Brand />
 
         <nav className="nav-links" aria-label="Primary">
-          <a href="#features" className="nav-link">Features</a>
           <a href="#studio" className="nav-link">Question Studio</a>
-          <a href="#security" className="nav-link">Security Model</a>
+          <a href="#security" className="nav-link">Exam security</a>
           <a href="#workspaces" className="nav-link">Workspaces</a>
+          <a href="/faq" className="nav-link">FAQ</a>
           <a href="#/dashboard" className="nav-link">Dashboard</a>
         </nav>
 
@@ -43,14 +36,14 @@ export default function Navbar({ onOpenModal }) {
             className="btn btn-outline"
             onClick={() => onOpenModal('join')}
           >
-            Enter Code
+            Join with code
           </button>
           <button
             type="button"
             className="btn btn-primary"
             onClick={() => onOpenModal('mentor')}
           >
-            Mentor Portal
+            Mentor portal
           </button>
           <button
             type="button"
@@ -67,11 +60,14 @@ export default function Navbar({ onOpenModal }) {
 
       <div id="mobile-nav-menu" className="mobile-menu" hidden={!menuOpen}>
         <nav className="mobile-menu-links" aria-label="Primary mobile">
-          <a href="#features" onClick={closeMenu}>Features</a>
           <a href="#studio" onClick={closeMenu}>Question Studio</a>
-          <a href="#security" onClick={closeMenu}>Security Model</a>
+          <a href="#security" onClick={closeMenu}>Exam security</a>
           <a href="#workspaces" onClick={closeMenu}>Workspaces</a>
-          <a href="#/dashboard" onClick={closeMenu}>Dashboard</a>
+          <a href="/faq" onClick={closeMenu}>FAQ</a>
+           <a href="#/dashboard" onClick={closeMenu}>Dashboard</a>
+          <a href="/login" onClick={closeMenu}>Log in</a>
+          <button type="button" onClick={() => { closeMenu(); onOpenModal('join') }}>Join with code</button>
+          <button type="button" onClick={() => { closeMenu(); onOpenModal('mentor') }}>Mentor portal</button>
         </nav>
       </div>
     </header>

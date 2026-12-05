@@ -1,0 +1,9 @@
+node_modules
+dist
+data
+.git
+.vercel
+.env
+.env.*
+public/mediapipe/wasm
+*.sqlite*

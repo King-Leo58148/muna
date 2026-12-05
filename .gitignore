@@ -33,3 +33,9 @@ data-old/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
+# Copied from node_modules by scripts/copy-mediapipe.js
+public/mediapipe/wasm/
+
+# Vercel CLI link + deploy secrets
+.vercel
+.env*

@@ -1,5 +1,7 @@
+import Brand from '../../components/ui/Brand'
 export default function AdminLoginScreen({
   setupRequired,
+  setupAvailable,
   email,
   password,
   setupForm,
@@ -8,15 +10,16 @@ export default function AdminLoginScreen({
   onEmailChange,
   onPasswordChange,
   onSetupFormChange,
+  onToggleSetup,
   onSubmit,
 }) {
   return (
     <main className="admin-auth-screen">
       <section className="admin-auth-card">
-        <a className="brand admin-auth-brand" href="#/" aria-label="Muna home"><span className="brand-mark">m</span><span>muna<span className="brand-dot">.</span></span></a>
-        <p className="eyebrow">ADMIN WORKSPACE</p>
+        <Brand />
+        <p className="eyebrow">WORKSPACE</p>
         <h1>{setupRequired ? 'Create your admin account' : 'Sign in to Muna'}</h1>
-        <p className="admin-auth-description">{setupRequired ? 'Set up the administrator account for this Muna workspace.' : 'Use your administrator account to continue.'}</p>
+        <p className="admin-auth-description">{setupRequired ? 'Set up the administrator account for this Muna workspace.' : 'Sign in with your account to open your workspace dashboard.'}</p>
         <form onSubmit={onSubmit}>
           {setupRequired ? (
             <>
@@ -28,14 +31,32 @@ export default function AdminLoginScreen({
             </>
           ) : (
             <>
-              <label className="form-label">Email address<input type="email" autoComplete="username" required value={email} onChange={(event) => onEmailChange(event.target.value)} placeholder="admin@example.com" /></label>
+              <label className="form-label">Email address<input type="email" autoComplete="username" required value={email} onChange={(event) => onEmailChange(event.target.value)} placeholder="you@example.com" /></label>
               <label className="form-label">Password<input type="password" autoComplete="current-password" required value={password} onChange={(event) => onPasswordChange(event.target.value)} placeholder="Enter your password" /></label>
+              <a className="admin-auth-link admin-forgot-link" href="/forgot-password">Forgot password?</a>
             </>
           )}
           {error && <p className="inline-message error-message" role="alert">{error}</p>}
           <button type="submit" className="button button-primary admin-auth-submit" disabled={loading}>{loading ? (setupRequired ? 'Creating account…' : 'Signing in…') : (setupRequired ? 'Create admin account' : 'Sign in')}</button>
         </form>
-        {!setupRequired && <p className="admin-auth-footnote">Administrator access only. Contact your system administrator if you need access.</p>}
+        {setupRequired ? (
+          <p className="admin-auth-footnote">
+            Already have an account?{' '}
+            <button type="button" className="admin-auth-link" onClick={() => onToggleSetup(false)}>Sign in instead</button>
+          </p>
+        ) : (
+          <>
+            <p className="admin-auth-footnote">
+              New to Muna? <a className="admin-auth-link" href="/signup">Create an account</a>
+            </p>
+            {setupAvailable && (
+              <p className="admin-auth-footnote admin-auth-footnote-secondary">
+                First-time server admin?{' '}
+                <button type="button" className="admin-auth-link" onClick={() => onToggleSetup(true)}>Set up admin account</button>
+              </p>
+            )}
+          </>
+        )}
       </section>
     </main>
   )

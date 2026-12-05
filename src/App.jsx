@@ -1,4 +1,4 @@
-import { useEffect, useState, lazy, Suspense } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import Navbar from './components/Navbar'
 import Hero from './components/Hero'
 import QuestionStudio from './components/QuestionStudio/QuestionStudio'
@@ -7,13 +7,22 @@ import WorkspacesSection from './components/WorkspacesSection'
 import JoinBanner from './components/JoinBanner'
 import Footer from './components/Footer'
 import ActionModal from './components/ActionModal'
+import LoadingScreen from './components/ui/LoadingScreen'
 import AdminDashboard from './dashboard/AdminDashboard'
 import LearnerAssessment from './LearnerAssessment'
 import './App.css'
 
-// Minimal hash routing: #/dashboard opens the admin workspace, everything
-// else shows the landing page. Proper routing (react-router) is a Phase 0
-// deliverable and should replace this once the app shell exists.
+const FaqPage = lazy(() => import('./pages/FaqPage.jsx'))
+const PrivacyPolicy = lazy(() => import('./pages/PrivacyPolicy.jsx'))
+const Signup = lazy(() => import('./pages/Signup.jsx'))
+const Login = lazy(() => import('./pages/Login.jsx'))
+const VerifyEmail = lazy(() => import('./pages/VerifyEmail.jsx'))
+const PasswordReset = lazy(() => import('./pages/PasswordReset.jsx'))
+const InviteAccept = lazy(() => import('./pages/InviteAccept.jsx'))
+
+// Minimal routing: /o/:slug (or #/dashboard) opens an organisation workspace,
+// #/learner opens a learner attempt, /faq and /privacy serve support/legal pages, and
+// /signup, /login, /verify-email, /invite/:token handle account & invitation flows.
 function useHashRoute() {
   const [hash, setHash] = useState(() => window.location.hash)
   useEffect(() => {
@@ -23,16 +32,48 @@ function useHashRoute() {
   }, [])
   return hash
 }
-import LoadingScreen from './components/ui/LoadingScreen'
 
-const Signup = lazy(() => import('./pages/Signup.jsx'))
-const Login = lazy(() => import('./pages/Login.jsx'))
+function decodeRouteSegment(segment) {
+  try {
+    return decodeURIComponent(segment)
+  } catch {
+    return ''
+  }
+}
 
 export default function App() {
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [modalType, setModalType] = useState('join') // 'join' | 'mentor'
   const hash = useHashRoute()
   const path = window.location.pathname
+
+  if (path === '/faq' || path === '/faq/' || hash === '#/faq') {
+    return (
+      <Suspense fallback={<LoadingScreen label="Loading FAQ" />}>
+        <FaqPage />
+      </Suspense>
+    )
+  }
+
+  if (path === '/privacy' || path === '/privacy/' || hash === '#/privacy') {
+    return (
+      <Suspense fallback={<LoadingScreen label="Loading privacy policy" />}>
+        <PrivacyPolicy />
+      </Suspense>
+    )
+  }
+
+  if (path.startsWith('/invite/') || hash.startsWith('#/invite/')) {
+    const rawToken = path.startsWith('/invite/')
+      ? path.slice('/invite/'.length)
+      : hash.slice('#/invite/'.length)
+    const token = decodeRouteSegment(rawToken.split(/[?#]/)[0] || '')
+    return (
+      <Suspense fallback={<LoadingScreen label="Loading invitation" />}>
+        <InviteAccept token={token} />
+      </Suspense>
+    )
+  }
 
   if (path === '/signup' || path === '/login') {
     const AuthPage = path === '/signup' ? Signup : Login
@@ -41,6 +82,27 @@ export default function App() {
         <AuthPage />
       </Suspense>
     )
+  }
+
+  if (path === '/forgot-password' || path === '/reset-password') {
+    return (
+      <Suspense fallback={<LoadingScreen label="Loading account page" />}>
+        <PasswordReset mode={path === '/reset-password' ? 'reset' : 'request'} />
+      </Suspense>
+    )
+  }
+
+  if (path === '/verify-email') {
+    return (
+      <Suspense fallback={<LoadingScreen label="Loading verification page" />}>
+        <VerifyEmail />
+      </Suspense>
+    )
+  }
+
+  if (path.startsWith('/o/')) {
+    const orgSlug = decodeRouteSegment(path.slice('/o/'.length).split(/[/?#]/)[0] || '')
+    return <AdminDashboard orgSlug={orgSlug} />
   }
 
   const handleOpenModal = (type) => {
@@ -56,7 +118,10 @@ export default function App() {
     return <AdminDashboard />
   }
   if (hash.startsWith('#/learner')) {
-    return <LearnerAssessment hash={hash} />
+    const [hashPath, hashQuery] = hash.split('?')
+    const menteeId = decodeRouteSegment(hashPath.split('/')[2] || '')
+    const assessmentId = new URLSearchParams(hashQuery).get('assessment') || ''
+    return <LearnerAssessment key={hash} initialMenteeId={menteeId} initialAssessmentId={assessmentId} />
   }
 
   return (

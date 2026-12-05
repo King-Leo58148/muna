@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { X } from '../icons'
+import apiRequest from '../dashboard/services/adminApi'
+import { normalizeInvitationCode } from '../lib/invitationCode'
 
 const FOCUSABLE_SELECTOR = 'button, input, textarea, select, a[href], [tabindex]:not([tabindex="-1"])'
 
@@ -8,6 +10,7 @@ export default function ActionModal({ isOpen, onClose, modalType }) {
   const restoreFocusRef = useRef(null)
   const [modalCode, setModalCode] = useState('')
   const [modalStatus, setModalStatus] = useState(null)
+  const [checking, setChecking] = useState(false)
 
   // Remember focus origin and restore it when the dialog closes.
   useEffect(() => {
@@ -62,20 +65,26 @@ export default function ActionModal({ isOpen, onClose, modalType }) {
 
   if (!isOpen) return null
 
-  const handleModalSubmit = (e) => {
+  const handleModalSubmit = async (e) => {
     e.preventDefault()
-    if (!modalCode.trim()) return
-
-    if (modalCode.toUpperCase().includes('MUNA') || modalCode.toUpperCase().includes('BRIGHT')) {
+    const code = normalizeInvitationCode(modalCode)
+    if (!code) return
+    setChecking(true)
+    setModalStatus(null)
+    try {
+      const { invitation } = await apiRequest(`/invitations/${encodeURIComponent(code)}`)
       setModalStatus({
         valid: true,
-        message: '✓ Verified: Bright Minds Academy (3 assessments assigned).'
+        token: code,
+        message: `✓ Verified: ${invitation.organisationName} (joining as ${invitation.role}).`,
       })
-    } else {
+    } catch (error) {
       setModalStatus({
         valid: false,
-        message: 'Invalid code. Please check with your mentor.'
+        message: error.message || 'Invalid code. Please check with your mentor.',
       })
+    } finally {
+      setChecking(false)
     }
   }
 
@@ -105,7 +114,7 @@ export default function ActionModal({ isOpen, onClose, modalType }) {
           borderRadius: '16px',
           maxWidth: '480px',
           width: '100%',
-          padding: '32px',
+          padding: 'clamp(20px, 5vw, 32px)',
           boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1)'
         }}
         onClick={(e) => e.stopPropagation()}
@@ -134,24 +143,24 @@ export default function ActionModal({ isOpen, onClose, modalType }) {
 
         {modalType === 'join' ? (
           <>
-            <h3 id="modal-heading" style={{ fontSize: '20px', fontWeight: 700, marginBottom: '8px' }}>
-              Enter Organisation Join Code
+            <h3 id="modal-heading" style={{ fontSize: '20px', fontWeight: 700, marginBottom: '8px', paddingRight: '40px' }}>
+              Enter Workspace ID or Join Code
             </h3>
             <p style={{ fontSize: '14px', color: 'var(--ink2)', marginBottom: '20px' }}>
-              Paste the unique invitation token or code provided by your mentor.
+              Paste the Workspace ID or invitation code provided by your mentor.
             </p>
             <form onSubmit={handleModalSubmit}>
               <label htmlFor="modal-join-code" className="sr-only">
-                Organisation invitation code
+                Workspace ID or invitation code
               </label>
               <input
                 id="modal-join-code"
                 type="text"
                 className="clean-input"
                 style={{ width: '100%', marginBottom: '16px' }}
-                placeholder="e.g. BRIGHT-MINDS-2026"
+                placeholder="Paste Workspace ID, invitation code, or link"
                 value={modalCode}
-                onChange={(e) => setModalCode(e.target.value)}
+                onChange={(e) => { setModalCode(e.target.value); setModalStatus(null) }}
                 autoComplete="off"
               />
               {modalStatus && (
@@ -174,30 +183,47 @@ export default function ActionModal({ isOpen, onClose, modalType }) {
                 >
                   Close
                 </button>
-                <button type="submit" className="btn btn-primary">
-                  Verify &amp; Join
-                </button>
+                {modalStatus?.valid && modalStatus.token ? (
+                  <a
+                    className="btn btn-primary"
+                    href={`/invite/${encodeURIComponent(modalStatus.token)}`}
+                  >
+                    Continue to join
+                  </a>
+                ) : (
+                  <button type="submit" className="btn btn-primary" disabled={checking}>
+                    {checking ? 'Checking…' : 'Verify & Join'}
+                  </button>
+                )}
               </div>
             </form>
           </>
         ) : (
           <>
-            <h3 id="modal-heading" style={{ fontSize: '20px', fontWeight: 700, marginBottom: '8px' }}>
-              Mentor Workspace Login
+            <h3 id="modal-heading" style={{ fontSize: '20px', fontWeight: 700, marginBottom: '8px', paddingRight: '40px' }}>
+              Mentor Workspace Portal
             </h3>
             <p style={{ fontSize: '14px', color: 'var(--ink2)', marginBottom: '20px' }}>
-              Organisation admins and mentors manage assessments, question banks, and grading rubrics.
+              Sign in to an existing organisation workspace or create a new workspace for your mentees.
             </p>
-            <div style={{ background: 'var(--field2)', padding: '16px', borderRadius: '8px', fontSize: '13px', color: 'var(--ink2)', marginBottom: '20px' }}>
-              <strong>Phase 0 &amp; 1 Status:</strong> Database authentication is being configured. You can test question authoring in the <strong>Question Studio</strong> section right on this page!
+            <div style={{ display: 'grid', gap: '10px', marginBottom: '20px' }}>
+              <a className="btn btn-primary" href="/login">
+                Log in to your workspace
+              </a>
+              <a className="btn btn-outline" href="/signup">
+                Create a new mentor workspace
+              </a>
+              <a className="btn btn-outline" href="/#/dashboard" onClick={onClose}>
+                Open workspace dashboard
+              </a>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
               <button
                 type="button"
-                className="btn btn-primary"
+                className="btn btn-outline"
                 onClick={onClose}
               >
-                Explore Studio
+                Close
               </button>
             </div>
           </>

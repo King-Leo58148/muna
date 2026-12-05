@@ -5,7 +5,7 @@ export default function WorkspacesSection() {
     <section id="workspaces" className="roles-section">
       <div className="content-wrap">
         <div className="section-header">
-          <div className="section-badge">Role Architecture</div>
+          <div className="section-badge">Mentors &amp; mentees</div>
           <h2 className="section-title">Built for Mentors and Mentees</h2>
           <p className="section-desc">
             Organisations are isolated multi-tenant workspaces where educators create and learners succeed.
@@ -70,7 +70,7 @@ export default function WorkspacesSection() {
               </div>
               <div className="role-feature-item">
                 <CheckCircle2 size={18} />
-                <span>Instant submission receipts with cryptographic timestamp</span>
+                <span>Instant submission receipts with server timestamps</span>
               </div>
             </div>
 

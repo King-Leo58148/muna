@@ -1,199 +1,169 @@
-import Database from 'better-sqlite3'
+import Database from 'libsql'
+import { applySchema } from './db/schema.js'
+import { runMigrations } from './db/migrations.js'
+import { seedDefaultData } from './db/seed.js'
 
-function submittedAt(hoursAgo) {
-  return new Date(Date.now() - hoursAgo * 60 * 60 * 1000).toISOString()
+function isBusyError(error) {
+  return error?.code === 'SQLITE_BUSY' || /database is locked|SQLITE_BUSY/i.test(error?.message || '')
 }
 
-export function createDatabase(filename) {
-  const db = new Database(filename)
-  db.pragma('foreign_keys = ON')
-  db.pragma('busy_timeout = 5000')
-  if (filename !== ':memory:') {
-    db.pragma('journal_mode = WAL')
+function pauseSync(ms) {
+  try {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+  } catch {
+    // SharedArrayBuffer may be restricted in some environments; fall back to immediate retry.
   }
+}
 
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS questions (
-      id TEXT PRIMARY KEY,
-      prompt TEXT NOT NULL,
-      options_json TEXT NOT NULL,
-      correct_answer TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'Published',
-      created_at TEXT NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS answers (
-      id TEXT PRIMARY KEY,
-      student TEXT NOT NULL,
-      initials TEXT NOT NULL,
-      assessment TEXT NOT NULL,
-      answer TEXT NOT NULL,
-      score TEXT NOT NULL,
-      submitted_at TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'Needs review',
-      review_decision TEXT,
-      feedback TEXT,
-      reviewed_by TEXT,
-      reviewed_at TEXT
-    );
-    CREATE TABLE IF NOT EXISTS flags (
-      id TEXT PRIMARY KEY,
-      student TEXT NOT NULL,
-      initials TEXT NOT NULL,
-      assessment TEXT NOT NULL,
-      signal TEXT NOT NULL,
-      detail TEXT NOT NULL,
-      level TEXT NOT NULL DEFAULT 'Needs review',
-      review_note TEXT,
-      reviewed_by TEXT,
-      reviewed_at TEXT
-    );
-    CREATE TABLE IF NOT EXISTS review_history (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      entity_type TEXT NOT NULL CHECK (entity_type IN ('answer', 'flag')),
-      entity_id TEXT NOT NULL,
-      actor TEXT NOT NULL,
-      decision TEXT NOT NULL,
-      note TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS review_history_entity_idx
-      ON review_history (entity_type, entity_id, created_at);
-    CREATE TABLE IF NOT EXISTS mentees (
-      id TEXT PRIMARY KEY,
-      name TEXT NOT NULL,
-      email TEXT NOT NULL UNIQUE
-    );
-    CREATE TABLE IF NOT EXISTS assessments (
-      id TEXT PRIMARY KEY,
-      title TEXT NOT NULL,
-      description TEXT NOT NULL DEFAULT '',
-      max_attempts INTEGER NOT NULL DEFAULT 3 CHECK (max_attempts BETWEEN 1 AND 3),
-      status TEXT NOT NULL DEFAULT 'Draft' CHECK (status IN ('Draft', 'Published', 'Paused')),
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS assessment_questions (
-      assessment_id TEXT NOT NULL REFERENCES assessments(id) ON DELETE CASCADE,
-      question_id TEXT NOT NULL REFERENCES questions(id),
-      position INTEGER NOT NULL,
-      PRIMARY KEY (assessment_id, question_id)
-    );
-    CREATE TABLE IF NOT EXISTS assessment_assignments (
-      assessment_id TEXT NOT NULL REFERENCES assessments(id) ON DELETE CASCADE,
-      mentee_id TEXT NOT NULL REFERENCES mentees(id),
-      assigned_at TEXT NOT NULL,
-      PRIMARY KEY (assessment_id, mentee_id)
-    );
-    CREATE TABLE IF NOT EXISTS assessment_attempts (
-      id TEXT PRIMARY KEY,
-      assessment_id TEXT NOT NULL REFERENCES assessments(id) ON DELETE CASCADE,
-      mentee_id TEXT NOT NULL REFERENCES mentees(id) ON DELETE CASCADE,
-      answers_json TEXT NOT NULL,
-      score TEXT NOT NULL,
-      submitted_at TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS assessment_attempts_lookup_idx
-      ON assessment_attempts (assessment_id, mentee_id, submitted_at);
-    CREATE TABLE IF NOT EXISTS sessions (
-      sid TEXT PRIMARY KEY,
-      data TEXT NOT NULL,
-      expires INTEGER NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS sessions_expires_idx ON sessions (expires);
-    CREATE TABLE IF NOT EXISTS admin_account (
-      id INTEGER PRIMARY KEY CHECK (id = 1),
-      name TEXT NOT NULL,
-      email TEXT NOT NULL UNIQUE,
-      password_hash TEXT NOT NULL
-    );
-  `)
-
-  const seed = db.transaction(() => {
-    if (db.prepare('SELECT COUNT(*) AS count FROM questions').get().count === 0) {
-      const insert = db.prepare(`
-        INSERT INTO questions (id, prompt, options_json, correct_answer, status, created_at)
-        VALUES (?, ?, ?, ?, 'Published', ?)
-      `)
-      const questions = [
-        ['Q-104', 'Which process converts sunlight into chemical energy?', ['Respiration', 'Photosynthesis', 'Fermentation', 'Transpiration'], 'Photosynthesis'],
-        ['Q-103', 'What is the value of x in 3x + 5 = 20?', ['3', '5', '7', '15'], '5'],
-        ['Q-102', 'Which layer of the atmosphere contains the ozone layer?', ['Troposphere', 'Stratosphere', 'Mesosphere', 'Thermosphere'], 'Stratosphere'],
-        ['Q-101', 'What is the smallest prime number?', ['0', '1', '2', '3'], '2'],
-      ]
-      questions.forEach(([id, prompt, options, correctAnswer], index) => {
-        insert.run(id, prompt, JSON.stringify(options), correctAnswer, submittedAt(index * 24))
-      })
+export function runWithBusyRetry(db, fn) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return fn()
+    } catch (error) {
+      if (attempt < 6 && isBusyError(error) && !db?.inTransaction) {
+        // Jittered backoff up to ~700ms so 50+ simultaneous exam writes serialize cleanly without stampeding.
+        const delayMs = 25 * (attempt + 1) + Math.floor(Math.random() * 25)
+        pauseSync(delayMs)
+        continue
+      }
+      throw error
     }
+  }
+}
 
-  })
+function safeRollback(db, sql = 'ROLLBACK') {
+  try {
+    if (sql !== 'ROLLBACK' || db.inTransaction) db.exec(sql)
+  } catch {
+    // SQLite may have already aborted the transaction on an error (e.g. SQLITE_BUSY / constraint).
+  }
+}
 
-  seed()
+/**
+ * Work around libsql treating a single `null` argument as a named-parameter object
+ * (`typeof null === 'object'`), which otherwise throws `TypeError: failed to downcast any to object`,
+ * and automatically retry transient SQLITE_BUSY contention outside transactions.
+ */
+function wrapNullSafeStatements(db) {
+  const originalPrepare = db.prepare.bind(db)
+  const normalizeArgs = (args) => (args.length === 1 && args[0] === null ? [[null]] : args)
+  db.prepare = (sql) => {
+    const stmt = originalPrepare(sql)
+    for (const method of ['get', 'run', 'all']) {
+      const original = stmt[method].bind(stmt)
+      stmt[method] = (...args) => runWithBusyRetry(db, () => original(...normalizeArgs(args)))
+    }
+    const originalIterate = stmt.iterate.bind(stmt)
+    stmt.iterate = (...args) => originalIterate(...normalizeArgs(args))
+    return stmt
+  }
   return db
 }
 
-export function questionFromRow(row) {
-  return {
-    id: row.id,
-    prompt: row.prompt,
-    options: JSON.parse(row.options_json),
-    correctAnswer: row.correct_answer,
-    status: row.status,
-    createdAt: row.created_at,
+/**
+ * better-sqlite3 lets transactions nest (inner ones become savepoints); libsql does not.
+ * Recreate that behaviour so existing nested `db.transaction()` calls keep working.
+ */
+function enableNestedTransactions(db) {
+  let depth = 0
+  let savepoint = 0
+  const runOnce = (fn, mode, args) => {
+    if (depth > 0) {
+      const name = `sp_${++savepoint}`
+      db.exec(`SAVEPOINT ${name}`)
+      depth += 1
+      try {
+        const result = fn(...args)
+        db.exec(`RELEASE ${name}`)
+        return result
+      } catch (error) {
+        safeRollback(db, `ROLLBACK TO ${name}`)
+        safeRollback(db, `RELEASE ${name}`)
+        throw error
+      } finally {
+        depth -= 1
+      }
+    }
+    db.exec(`BEGIN ${mode}`)
+    depth = 1
+    try {
+      const result = fn(...args)
+      db.exec('COMMIT')
+      return result
+    } catch (error) {
+      safeRollback(db, 'ROLLBACK')
+      throw error
+    } finally {
+      depth = 0
+    }
   }
+  const wrap = (fn, mode) => (...args) => {
+    if (depth > 0) return runOnce(fn, mode, args)
+    return runWithBusyRetry(db, () => runOnce(fn, mode, args))
+  }
+  db.transaction = (fn) => Object.assign(wrap(fn, ''), {
+    deferred: wrap(fn, 'DEFERRED'),
+    immediate: wrap(fn, 'IMMEDIATE'),
+    exclusive: wrap(fn, 'EXCLUSIVE'),
+  })
+  return db
 }
 
-export function answerFromRow(row) {
-  return {
-    id: row.id,
-    student: row.student,
-    initials: row.initials,
-    question: row.assessment,
-    answer: row.answer,
-    score: row.score,
-    submitted: row.submitted_at,
-    status: row.status,
-    reviewDecision: row.review_decision,
-    feedback: row.feedback,
-    reviewedBy: row.reviewed_by,
-    reviewedAt: row.reviewed_at,
+/**
+ * Open and initialize the database with schema, migrations, and default seed data.
+ * With `syncUrl` (a Turso database URL) the file is a local replica: reads are local, writes go to Turso,
+ * and `db.sync()` pulls changes made by other server instances (used on Vercel).
+ */
+export function createDatabase(filename, { seed = true, syncUrl, authToken } = {}) {
+  const db = enableNestedTransactions(
+    wrapNullSafeStatements(syncUrl ? new Database(filename, { syncUrl, authToken }) : new Database(filename)),
+  )
+  db.isReplica = Boolean(syncUrl)
+  db.syncIfStale = (() => {
+    let lastAttempt = Date.now()
+    let syncError = null
+    return (minIntervalMs = 250) => {
+      if (!db.isReplica || db.inTransaction) return false
+      const now = Date.now()
+      if (now - lastAttempt < minIntervalMs) {
+        if (syncError) throw syncError
+        return false
+      }
+      try {
+        db.sync()
+        syncError = null
+        return true
+      } catch (error) {
+        syncError = error
+        throw error
+      } finally {
+        lastAttempt = Date.now()
+      }
+    }
+  })()
+  try {
+    if (syncUrl) db.sync()
+    db.pragma('foreign_keys = ON')
+    try {
+      db.pragma('busy_timeout = 5000')
+    } catch {
+      // Remote connections may ignore busy_timeout pragma.
+    }
+    if (!syncUrl && filename !== ':memory:') {
+      db.pragma('journal_mode = WAL')
+    }
+
+    applySchema(db)
+    runMigrations(db)
+    if (seed) seedDefaultData(db)
+    if (syncUrl) db.sync()
+  } catch (error) {
+    try { db.close() } catch { /* preserve initialization error */ }
+    throw error
   }
+
+  return db
 }
 
-export function flagFromRow(row) {
-  return {
-    id: row.id,
-    student: row.student,
-    initials: row.initials,
-    assessment: row.assessment,
-    signal: row.signal,
-    detail: row.detail,
-    level: row.level,
-    reviewNote: row.review_note,
-    reviewedBy: row.reviewed_by,
-    reviewedAt: row.reviewed_at,
-  }
-}
-
-export function menteeFromRow(row) {
-  return { id: row.id, name: row.name, email: row.email }
-}
-
-export function assessmentFromRow(db, row) {
-  return {
-    id: row.id,
-    title: row.title,
-    description: row.description,
-    maxAttempts: row.max_attempts,
-    status: row.status,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-    questionIds: db.prepare(`
-      SELECT question_id FROM assessment_questions
-      WHERE assessment_id = ? ORDER BY position
-    `).all(row.id).map((question) => question.question_id),
-    menteeIds: db.prepare(`
-      SELECT mentee_id FROM assessment_assignments
-      WHERE assessment_id = ? ORDER BY assigned_at, mentee_id
-    `).all(row.id).map((assignment) => assignment.mentee_id),
-  }
-}
+export * from './db/mappers.js'
+export { ensureWorkspaceBootstrap } from './db/bootstrap.js'

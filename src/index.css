@@ -1,16 +1,18 @@
 :root {
-  --field: #F8FAFC;
-  --field2: #F1F5F9;
+  --night: #221a3d;
+  --lime: #c9f6a8;
+  --field: #f8f7fc;
+  --field2: #eeebf8;
   --surface: #FFFFFF;
-  --ink: #0F172A;
-  --ink2: #475569;
-  --ink-muted: #5B6B80;
-  --rule: #E2E8F0;
-  --rule-strong: #CBD5E1;
-  --accent: #0F5C8C;
-  --accent-hover: #0B486F;
-  --accent-light: rgba(15, 92, 140, 0.08);
-  --accent-border: rgba(15, 92, 140, 0.25);
+  --ink: #211b36;
+  --ink2: #514a64;
+  --ink-muted: #655d76;
+  --rule: #e5dff0;
+  --rule-strong: #cac0dc;
+  --accent: #5543cc;
+  --accent-hover: #4430ac;
+  --accent-light: rgba(85, 67, 204, 0.08);
+  --accent-border: rgba(85, 67, 204, 0.25);
   --accent2: #D2601A;
   --accent2-text: #B34A0E;
   --accent2-light: rgba(210, 96, 26, 0.08);
@@ -19,7 +21,7 @@
   --danger: #DC2626;
   --danger-light: rgba(220, 38, 38, 0.08);
   
-  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-sans: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace;
   
   --radius-sm: 6px;
@@ -170,4 +172,26 @@ input, textarea, select {
     animation: none;
     background: #e8eef3;
   }
+}
+
+
+.muna-brand {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-sans);
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.055em;
+  line-height: 1;
+}
+
+.muna-brand img {
+  flex-shrink: 0;
+}
+
+:where(a, button, input, select, textarea):focus-visible {
+  outline: 2px solid #8c7cff;
+  outline-offset: 3px;
 }

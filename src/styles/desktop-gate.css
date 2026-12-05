@@ -1,0 +1,335 @@
+/* Animated PC-only gate and mobile marks cards */
+
+.pc-gate-screen-wrap {
+  padding: 20px;
+}
+
+.pc-gate-card {
+  width: min(100%, 460px);
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 32px 24px;
+}
+
+.pc-gate-card h1 {
+  margin: 0;
+  font-size: 22px;
+  color: #221a3d;
+}
+
+.pc-gate-desc {
+  margin: 0;
+  color: #5b5e73;
+  font-size: 13px;
+  line-height: 1.6;
+  max-width: 38ch;
+}
+
+.pc-gate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.pc-gate-banner {
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 14px;
+  margin: 12px 0 18px;
+  padding: 24px 18px;
+  border-radius: 14px;
+  color: #fff;
+  background: radial-gradient(ellipse at 82% 20%, #3b2d72, transparent 58%), #221a3d;
+  animation: gate-fade-up 0.45s ease-out both;
+}
+
+.pc-gate-copy {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+}
+
+.pc-gate-copy h2 {
+  margin: 0;
+  color: #fff;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.pc-gate-copy p {
+  margin: 0;
+  max-width: 42ch;
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.pc-gate-badge {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(201, 246, 168, 0.16);
+  border: 1px solid rgba(201, 246, 168, 0.42);
+  color: #c9f6a8;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.pc-gate-card .pc-gate-badge {
+  background: #f0edff;
+  border-color: #d8d2fb;
+  color: #5543cc;
+}
+
+/* Floating laptop + pulse ring animation */
+.pc-gate-scene {
+  position: relative;
+  width: 152px;
+  height: 104px;
+  display: grid;
+  place-items: center;
+}
+
+.pc-gate-ring {
+  position: absolute;
+  width: 94px;
+  height: 94px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(201, 246, 168, 0.35);
+  animation: gate-pulse-ring 2.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.pc-gate-ring-2 {
+  animation-delay: 1.4s;
+}
+
+.pc-gate-card .pc-gate-ring {
+  border-color: rgba(85, 67, 204, 0.25);
+}
+
+.pc-gate-laptop {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  animation: gate-float 3.4s ease-in-out infinite;
+}
+
+.pc-gate-screen {
+  width: 96px;
+  height: 62px;
+  padding: 7px;
+  border-radius: 8px 8px 3px 3px;
+  background: #141026;
+  border: 2px solid #8c7cff;
+  box-shadow: 0 10px 24px rgba(10, 6, 26, 0.35);
+  display: grid;
+  align-content: space-between;
+}
+
+.pc-gate-topbar {
+  display: flex;
+  gap: 4px;
+}
+
+.pc-gate-topbar span {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.pc-gate-lines {
+  display: grid;
+  gap: 5px;
+}
+
+.pc-gate-lines i {
+  display: block;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  animation: gate-scan 2.4s ease-in-out infinite;
+}
+
+.pc-gate-lines .line-accent {
+  width: 78%;
+  background: #c9f6a8;
+}
+
+.pc-gate-lines .line-mid {
+  width: 92%;
+  animation-delay: 0.25s;
+}
+
+.pc-gate-lines .line-short {
+  width: 58%;
+  animation-delay: 0.5s;
+}
+
+.pc-gate-base {
+  width: 118px;
+  height: 7px;
+  border-radius: 0 0 8px 8px;
+  background: linear-gradient(180deg, #b8b1da, #877fb4);
+}
+
+.pc-gate-phone-badge {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: #dc2626;
+  color: #fff;
+  border: 2px solid #fff;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.28);
+  animation: gate-badge-bob 3.4s ease-in-out infinite reverse;
+}
+
+@keyframes gate-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+
+@keyframes gate-badge-bob {
+  0%, 100% { transform: translateY(0) rotate(-4deg); }
+  50% { transform: translateY(-3px) rotate(3deg); }
+}
+
+@keyframes gate-pulse-ring {
+  0% { transform: scale(0.72); opacity: 0.75; }
+  100% { transform: scale(1.42); opacity: 0; }
+}
+
+@keyframes gate-scan {
+  0%, 100% { opacity: 0.65; }
+  50% { opacity: 1; }
+}
+
+@keyframes gate-fade-up {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Mobile marks list */
+.mobile-marks-section {
+  display: grid;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.mobile-marks-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.mobile-marks-head h2 {
+  margin: 0;
+  color: #26273b;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.mobile-marks-head span {
+  color: #7c7f94;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.mobile-marks-list {
+  display: grid;
+  gap: 10px;
+}
+
+.mobile-mark-card {
+  padding: 14px;
+  border: 1px solid #e6e4f2;
+  border-radius: 11px;
+  background: #fff;
+  display: grid;
+  gap: 8px;
+}
+
+.mobile-mark-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.mobile-mark-top h3 {
+  margin: 0 0 2px;
+  color: #292a3d;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.mobile-mark-top small {
+  color: #797c90;
+  font-size: 11px;
+}
+
+.mobile-score-pill {
+  flex: 0 0 auto;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: #e9f7ef;
+  color: #1b6b4b;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.mobile-score-pill.pending {
+  background: #fff5e7;
+  color: #9e6314;
+}
+
+.mobile-score-pill.active {
+  background: #f0edff;
+  color: #5543cc;
+}
+
+.mobile-score-pill.idle {
+  background: #f2f3f8;
+  color: #65687c;
+}
+
+.mobile-mark-meta {
+  color: #6b6e82;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.mobile-mark-note {
+  margin: 4px 0 0;
+  color: #6b6e82;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.mobile-mark-details {
+  border-top: 1px solid #f0eff7;
+  padding-top: 8px;
+}
+
+.mobile-mark-details summary {
+  cursor: pointer;
+  color: #5543cc;
+  font-size: 12px;
+  font-weight: 700;
+}
