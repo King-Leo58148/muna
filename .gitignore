@@ -11,9 +11,7 @@ node_modules
 dist
 dist-ssr
 *.local
-.env
-.env.*
-!.env.example
+
 data/
 
 # Editor directories and files
@@ -26,7 +24,7 @@ data/
 *.njsproj
 *.sln
 *.sw?
-.env
+
 node_modules
 data
 data-old/
